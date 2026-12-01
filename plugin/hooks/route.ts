@@ -248,9 +248,16 @@ export function seedPrompt(recent: string) {
   ].join('\n\n')
 }
 
-/** The last few messages with text, oldest first, each cut short; null when no one has written anything yet. */
+/**
+ * A row the engine writes for a command it ran itself (/clear, /effort, a plugin's own command): its record, its output,
+ * or the caveat before it; nobody said it. Only a row that is such a record whole: text typed around one is a message.
+ * A skill or prompt command is work the person asked for: the engine writes its row with `<command-message>` first.
+ */
+const LOCAL_COMMAND = /^(?:<command-name>[^<]*<\/command-name>\s*<command-message>[^<]*<\/command-message>\s*<command-args>[\s\S]*<\/command-args>|<(local-command-(?:caveat|stdout|stderr))>[\s\S]*<\/\1>)$/
+
+/** The last few messages with text (a local command's record is none), oldest first, each cut short; null when no one has written anything yet. */
 export function recentOf(rows: readonly { role: string; text: string; toolResults?: readonly unknown[] }[], current: string) {
-  const said = rows.filter(r => r.text.trim() && !(r.role === 'user' && r.toolResults?.length))
+  const said = rows.filter(r => r.text.trim() && !(r.role === 'user' && LOCAL_COMMAND.test(r.text.trim())) && !(r.role === 'user' && r.toolResults?.length))
   if (said.at(-1)?.role === 'user' && said.at(-1)!.text.trim() === current.trim()) said.pop()
   if (!said.some(r => r.role === 'user')) return null
   const tail = said.slice(-6)

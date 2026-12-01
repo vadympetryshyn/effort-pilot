@@ -4,7 +4,7 @@ import { test } from './testkit'
 import type { Engine } from 'claude-code/testing'
 
 import type { Task } from '../types'
-import { carry, parse, taskOf, taskText } from './route'
+import { carry, parse, recentOf, taskOf, taskText } from './route'
 
 // The work under way lasts with the conversation: a resumed session (a new process) gets it back from the transcript,
 // so an effort asked for, or a plan's build, holds on. It comes from a file, so it is checked; where none came back,
@@ -223,5 +223,65 @@ describe('a stored work under way, checked', () => {
   test('a text is never cut through a character', () => {
     expect(taskText(`${'a'.repeat(599)}😀 and more`)).toBe('a'.repeat(599))
     expect(taskText('short 😀')).toBe('short 😀')
+  })
+})
+
+// The rows the engine writes for a command, as they stand in a transcript.
+const local = (name: string, args = '') => `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${args}</command-args>`
+const skill = (name: string, args = '') => `<command-message>${name}</command-message>\n<command-name>/${name}</command-name>${args ? `\n<command-args>${args}</command-args>` : ''}`
+const CAVEAT = '<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request.</local-command-caveat>'
+const out = (text: string) => `<local-command-stdout>${text}</local-command-stdout>`
+const user = (...texts: string[]) => texts.map(text => ({ role: 'user', text }))
+const NOTHING_SAID: [string, { role: string; text: string }[]][] = [
+  ['a bare /clear', user(CAVEAT, local('clear'))],
+  ['/clear with its empty output', user(CAVEAT, local('clear'), out(''))],
+  ['/effort high and its output', user(CAVEAT, local('effort', 'high'), out('Set effort level to high'))],
+  ['/model and its output on several lines', user(local('model', 'opus'), out('Set model to Opus\nfor this session'))],
+  ['/compact that failed', user(local('compact'), '<local-command-stderr>Error: No messages to compact</local-command-stderr>')],
+  ['a plugin\'s own command with arguments', user(local('effort-pilot', 'stats'), out('turns:\nnone yet'))],
+  ['several of them', user(CAVEAT, local('clear'), local('effort', 'low'), out('Set'), local('compact'), out('\u001b[2mCompacted\u001b[22m'))],
+]
+
+describe('a command Claude Code ran itself before the first message', () => {
+  for (const [what, rows] of NOTHING_SAID) {
+    test(`${what} is nothing said: no call to guess the work, and none under way`, async ($, on) => {
+      const { seen } = await host($, on, [reply({ phase: 'implement' })], undefined, { said: rows })
+      await turn($, 'Write the slug helper.')
+      expect(seen.prompts).toHaveLength(1)
+      expect(seen.prompts[0]).toContain('No work under way yet (first turn).')
+      expect(seen.sent).toEqual(['medium'])
+    })
+  }
+
+  test('is left out of the conversation around it, which is read as it was', () => {
+    const rows = [...SAID, ...user('And its test.'), { role: 'assistant', text: 'The test passes.' }]
+    const plain = recentOf(rows, 'continue')
+    expect(plain).toEqual({
+      recent: '[user] Write the slug helper.\n\n[assistant] The slug helper is written. Next comes its test.\n\n[user] And its test.\n\n[assistant] The test passes.',
+      request: 'And its test.', answer: 'The test passes.',
+    })
+    expect(recentOf([...user(CAVEAT, local('clear')), ...rows, ...user(CAVEAT, local('effort', 'high'), out('Set'))], 'continue')).toEqual(plain)
+  })
+
+  test('a summary /compact left is still read', () => {
+    const rows = user('This session is being continued: the slug helper was being written.', CAVEAT, local('compact'), out('Compacted'))
+    expect(recentOf(rows, 'continue')?.request).toContain('the slug helper')
+  })
+
+  test('a skill or a prompt command the person typed is their request', async ($, on) => {
+    for (const row of [skill('some-plugin:skill', 'Add an export button.\nAnd <b>its</b> test.'), skill('init')]) {
+      expect(recentOf(user(CAVEAT, local('clear'), row), 'continue')?.request).toBe(row)
+    }
+    const { seen } = await host($, on, [reply({ phase: 'analyze' }), reply({ phase: 'trivial', continues: true })], undefined, { said: user(CAVEAT, local('clear'), skill('some-plugin:skill', 'Find the leak.')) })
+    await turn($, 'continue')
+    expect(seen.prompts).toHaveLength(2)
+    expect(seen.sent).toEqual(['high'])
+  })
+
+  test('a message that quotes such a record, or an agent\'s answer that is one, stays a message', () => {
+    const quote = `${out('Set effort')} why does it print this?`
+    expect(recentOf(user(quote), 'continue')?.request).toBe(quote)
+    expect(recentOf(user(`Why this? ${local('clear')}`), 'continue')).not.toBe(null)
+    expect(recentOf([...user('Show me the record.'), { role: 'assistant', text: local('clear') }], 'continue')?.answer).toBe(local('clear'))
   })
 })
