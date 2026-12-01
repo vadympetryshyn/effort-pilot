@@ -30,7 +30,7 @@ const FOLLOW = 'And a unit test for it.'
  * A session on Opus 5.5 that starts with this value kept for the work under way (undefined: none). Answers each
  * classifier call from `replies`, in turn; keeps the prompts, the writes to the state and what each request went at.
  */
-async function host($: Engine, on: On, replies: string[], kept: unknown, opts: { planText?: string; said?: typeof SAID } = {}) {
+async function host($: Engine, on: On, replies: string[], kept: unknown, opts: { planText?: string; said?: typeof SAID; tool?: unknown } = {}) {
   const seen = { prompts: [] as string[], sent: [] as unknown[], models: [] as string[], writes: [] as { key: string; value: unknown; lasts: unknown }[] }
   const state = new Map<string, unknown>()
   if (kept !== undefined) state.set('task', kept)
@@ -59,7 +59,7 @@ async function host($: Engine, on: On, replies: string[], kept: unknown, opts: {
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('command.run', () => ({ text: '' }))
-  on('tool.call', () => ({ result: {}, text: 'done' }) as never)
+  on('tool.call', () => (opts.tool ?? { result: {}, text: 'done' }) as never)
   on('classic.UserPromptSubmit', () => ({}) as never)
   on('session.append', (_$, e, next) => next(e))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
@@ -173,6 +173,31 @@ describe('the work under way', () => {
     expect(tasks().at(-1)?.value).toMatchObject({ value: { phase: 'implement', fromPlan: true } })
     expect(tasks().length >= 4).toBe(true)
     expect(tasks().every(w => w.lasts === 'transcript')).toBe(true)
+  })
+
+  // What the engine hands back for an approved plan: its record, and the text the model reads (the plan after a preamble).
+  const approval = (plan: string | null, edited = false) => ({
+    result: { plan, isAgent: false, filePath: '/plans/import.md', ...(edited ? { planWasEdited: true } : {}) },
+    text: plan === null ? 'The person approved leaving plan mode.' : `The person approved the plan. Start coding.\n\nIt is saved to: /plans/import.md\n\n## The plan:\n${plan}`,
+  })
+  for (const [what, edited] of [['as the agent wrote it', false], ['as the person edited it', true]] as const) {
+    test(`after an approved plan begins with the plan, ${what}, never the preamble the model reads`, async ($, on) => {
+      const plan = `# Import\n\nAdd the import. ${'x'.repeat(1_000)}`
+      const { seen, task } = await host($, on, [reply({ phase: 'plan' }), CONTINUES], undefined, { said: [], tool: approval(plan, edited) })
+      await turn($, 'Plan the import.', 'plan')
+      await $.tool.call({ tool: 'ExitPlanMode', plan: edited ? 'What the agent wrote.' : plan, tool_use_id: 'x1' } as never)
+      expect(task()).toEqual({ phase: 'implement', hard: false, effort: 'medium', text: plan.slice(0, 600), fromPlan: true })
+      await turn($, FOLLOW)
+      expect(seen.prompts.at(-1)).toContain(`began with the message:\n"""\n${plan.slice(0, 600)}\n"""`)
+      expect(seen.sent).toEqual(['high', 'medium'])
+    })
+  }
+
+  test('after plan mode is left with no plan is a build that begins with no text', async ($, on) => {
+    const { task } = await host($, on, [reply({ phase: 'plan' })], undefined, { said: [], tool: approval(null) })
+    await turn($, 'Plan the import.', 'plan')
+    await $.tool.call({ tool: 'ExitPlanMode', tool_use_id: 'x1' } as never)
+    expect(task()).toMatchObject({ phase: 'implement', effort: 'medium', text: '', fromPlan: true })
   })
 
   test('the plan it is compared to lasts too', async ($, on) => {

@@ -118,7 +118,7 @@ export function asideText(model: string, why: Aside) {
 
 /**
  * One main-loop request as the cache check needs it. at: when it started (cur) or ended (prev), in ms. first: the
- * conversation's first request the pilot saw.
+ * conversation's first request the pilot saw, or its first after another conversation (an in-process /resume).
  */
 export type Step = { model: string; effort: string | number | null; messageCount: number; prompt: number; cacheRead: number; at: number; first?: boolean }
 /** Below this the API caches nothing, and five minutes is the cache's life: a miss after either tells nothing. */

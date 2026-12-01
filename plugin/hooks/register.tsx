@@ -1210,8 +1210,9 @@ const named = new Map<string, unknown>()
 // on that model inherits. One on another model starts at that model's saved effort or its default.
 let sessionEffort: string | number | undefined
 let sessionModel: string | undefined
-// The main loop's last request, for the cache check (cacheRewritten).
-let lastStep: Step | null = null
+// The main loop's last request and the session it was of, for the cache check (cacheRewritten): an in-process /resume
+// goes on in another session, whose prompt and cache are its own.
+let lastStep: (Step & { session: string }) | null = null
 // The model the main loop's last request went on (the plan-mode model, or the session's): null before the first.
 let lastModel: string | null = null
 // A model the person asked for whose request got no response in the running turn: dropped if the turn ends on an error.
@@ -1520,7 +1521,10 @@ export const register: Register = (on, options) => {
     if (e.agentId === undefined && !result.deny && !result.isError) {
       // Out of plan mode first, so what the approval sets (the build's effort and model) is read off plan mode.
       await setPlan($, false)
-      const line = await approved($, result.text ?? '')
+      // The plan as approved (edited at the approval or not): the tool's own record of it. result.text is what the model
+      // reads, the plan after a preamble.
+      const { plan } = result.result ?? {}
+      const line = await approved($, typeof plan === 'string' ? plan : '')
       await publish($)
       await applyNow($, 'for carrying out the approved plan', line, await testLine($), true)
     }
@@ -1744,6 +1748,7 @@ export const register: Register = (on, options) => {
     await shown($, effort, other)
     const asked = alt !== undefined && (await read($, wanted))?.model === alt
     lastModel = goes
+    const session = await $.session.id()
     const began = await $.clock.now()
     let result: TurnStepResult
     try {
@@ -1764,9 +1769,10 @@ export const register: Register = (on, options) => {
       // The model the request went on: a request on another model than the one before has no cache to read, which
       // tells nothing of the effort (cacheRewritten compares only requests on one model).
       const cur = { model: goes, effort: sent, messageCount: e.messageCount, prompt: promptOf(u), cacheRead: u.cache_read_input_tokens, at: began }
-      const prev = lastStep
-      // A conversation's first request: none seen yet in this process, or the conversation began again (a /clear).
-      lastStep = { ...cur, at: began + took, first: !prev || e.messageCount < prev.messageCount }
+      const prev = lastStep?.session === session ? lastStep : null
+      // A conversation's first request: none before it in this process (the last one seen, if any, was of another
+      // session: a /clear, an in-process /resume), or the conversation began again.
+      lastStep = { ...cur, session, at: began + took, first: !prev || e.messageCount < prev.messageCount }
       if (managed(goes) && cacheRewritten(prev, { ...cur, input })) await rewrote($, goes, prev!, cur)
       await update($, acc, a => ({ ...tallied(a, sent, base, u, took), ...(alt ? { model: alt } : {}), ...(asked ? { askedModel: true as const } : {}) }))
     }

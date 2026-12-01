@@ -14,12 +14,12 @@ const usage = (cacheRead: number, cacheWrite = 0): Usage => ({ input_tokens: 10,
 
 /** A session on a model and a credential: counts classifier calls and records what each request carried. */
 function engine(on: On, model: string, credential: boolean, answers: Usage[] = []) {
-  const seen = { calls: 0, sent: [] as unknown[], toasts: [] as string[], replies: [BUILD, TINY, BUILD, TINY] }
+  const seen = { calls: 0, sent: [] as unknown[], toasts: [] as string[], replies: [BUILD, TINY, BUILD, TINY], session: 's1' }
   let now = 0
   on('command.register', () => ({ value: { command: 'effort-pilot' } }))
   on('session.model', () => ({ value: model }))
   on('session.authorize', () => ({ value: credential ? { handle: 'h', kind: 'bearer' as const } : null }))
-  on('session.id', () => ({ value: 's1' }))
+  on('session.id', () => ({ value: seen.session }))
   on('session.messages', () => ({ value: [] }))
   on('clock.now', () => ({ value: (now += 1000) }))
   on('model.complete', () => ({ value: { isAnswered: true, text: seen.replies[seen.calls++ % seen.replies.length]!, usage: usage(0) } }))
@@ -137,4 +137,73 @@ test('the loss from a session\'s first request to its second is no rewrite: the 
   await turn($, 'claude-opus-6', 'high', 5)
   expect(seen.sent).toEqual(['medium', 'low', 'medium'])
   expect(seen.toasts.filter(t => t.includes('rewrite the prompt cache'))).toHaveLength(0)
+})
+
+// An in-process /resume: the process goes on in another conversation, under its own session id, with its own prompt and
+// cache. Turn 3 goes at another effort than turn 2 and reads back less than half of turn 2's prompt.
+const RESUMED = [usage(40_000, 10_000), usage(49_000, 2_000), usage(22_000, 45_000), usage(65_000, 2_000), usage(66_000, 2_000)]
+const marks = (seen: { toasts: string[] }) => seen.toasts.filter(t => t.includes('rewrite the prompt cache')).length
+
+for (const [what, messages] of [['as many messages', 4], ['more messages', 9]] as const) {
+  test(`after an in-process /resume to a conversation with ${what}, another conversation's cache tells nothing: the pilot keeps steering`, async ($, on) => {
+    const seen = engine(on, 'claude-opus-6', true, RESUMED)
+    await start($)
+    await turn($, 'claude-opus-6', 'high', 2)
+    await turn($, 'claude-opus-6', 'high', 4)
+    seen.session = 's2'
+    await turn($, 'claude-opus-6', 'high', messages)
+    await turn($, 'claude-opus-6', 'high', messages + 2)
+    expect(seen.sent).toEqual(['medium', 'low', 'medium', 'low'])
+    expect(marks(seen)).toBe(0)
+  })
+
+  test(`the same requests within one conversation (${what}) are a rewrite`, async ($, on) => {
+    const seen = engine(on, 'claude-opus-6', true, RESUMED)
+    await start($)
+    await turn($, 'claude-opus-6', 'high', 2)
+    await turn($, 'claude-opus-6', 'high', 4)
+    await turn($, 'claude-opus-6', 'high', messages)
+    await turn($, 'claude-opus-6', 'high', messages + 2)
+    expect(seen.sent).toEqual(['medium', 'low', 'medium', 'high'])
+    expect(marks(seen)).toBe(1)
+  })
+}
+
+test('back in the first conversation after two /resume, its first request is compared with none either', async ($, on) => {
+  const seen = engine(on, 'claude-opus-6', true, [usage(40_000, 10_000), usage(49_000, 2_000), usage(22_000, 45_000), usage(10_000, 45_000), usage(55_000)])
+  await start($)
+  await turn($, 'claude-opus-6', 'high', 2)
+  await turn($, 'claude-opus-6', 'high', 4)
+  seen.session = 's2'
+  await turn($, 'claude-opus-6', 'high', 6)
+  seen.session = 's1'
+  await turn($, 'claude-opus-6', 'high', 6)
+  expect(seen.sent).toEqual(['medium', 'low', 'medium', 'low'])
+  expect(marks(seen)).toBe(0)
+})
+
+test('a rewrite in the conversation resumed to is still caught', async ($, on) => {
+  const seen = engine(on, 'claude-opus-6', true, [usage(40_000, 10_000), usage(60_000, 2_000), usage(61_000, 2_000), usage(1_000, 65_000), usage(66_000)])
+  await start($)
+  await turn($, 'claude-opus-6', 'high', 2)
+  seen.session = 's2'
+  await turn($, 'claude-opus-6', 'high', 4)
+  await turn($, 'claude-opus-6', 'high', 6)
+  await turn($, 'claude-opus-6', 'high', 8)
+  await turn($, 'claude-opus-6', 'high', 10)
+  expect(seen.sent).toEqual(['medium', 'low', 'medium', 'low', 'high'])
+  expect(marks(seen)).toBe(1)
+})
+
+test('after a /clear, whose messages are fewer, nothing is compared, as before', async ($, on) => {
+  const seen = engine(on, 'claude-opus-6', true, [usage(40_000, 10_000), usage(49_000, 2_000), usage(10_000, 30_000), usage(13_000, 28_000), usage(40_000)])
+  await start($)
+  await turn($, 'claude-opus-6', 'high', 2)
+  await turn($, 'claude-opus-6', 'high', 4)
+  seen.session = 's2'
+  await turn($, 'claude-opus-6', 'high', 1)
+  await turn($, 'claude-opus-6', 'high', 3)
+  await turn($, 'claude-opus-6', 'high', 5)
+  expect(seen.sent).toEqual(['medium', 'low', 'medium', 'low', 'medium'])
+  expect(marks(seen)).toBe(0)
 })
