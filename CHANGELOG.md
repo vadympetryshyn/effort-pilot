@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.20.2] — 2026-12-01
+
+- An in-process `/resume` no longer carries the conversation you left into the one you open. Claude Code goes on in the same process there, and some of what Effort Pilot knew stayed with the process. The status line kept showing the old conversation's effort ("effort: max · you asked") until your next message; it now shows nothing until then, as after `--resume`. An effort set with `/effort` and not yet used went on the first message of the other conversation; it now ends with the conversation it was set in (Claude Code's own effort setting stays as you set it). The work under way in the conversation you open still comes back, with its effort. `/branch` goes on as the same conversation: the status line and an effort set by hand stay. `/clear` keeps an effort set by hand, as before.
+- A line the agent is given once a conversation (why no model is switched on a model Effort Pilot does not steer, the model a plan will be built on, the test stage in full) is now given again after an in-process `/resume`, and the last two after `/clear` too: the agent in that conversation had not read them, and where both conversations held the same, it was told nothing or only reminded.
+
 ## [1.20.1] — 2026-12-01
 
 - An in-process `/resume` no longer makes Effort Pilot stand aside. To find models where a switch of effort costs the prompt cache, it compares each request with the one before it. After a turn at another effort, `/resume` to a longer conversation compared the first request there with the last one of the conversation you left, which has a cache of its own. That could read as a rewritten cache, and the pilot then left your own effort on that model until Claude Code was closed ("off on claude-opus-5-5"). Requests of two conversations are no longer compared. A rewrite within one conversation is still caught, and `/clear` works as before.

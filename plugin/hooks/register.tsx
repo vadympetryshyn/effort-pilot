@@ -241,13 +241,30 @@ async function resume($: EngineInterface) {
   if (!cleared || (await $.session.id()) === cleared.from) return
   const { mode: m, wanted: w } = cleared
   cleared = null
-  // The new conversation has not read why the pilot switches no model.
-  standKey = null
+  untold()
   await update($, mode, () => m)
   await update($, wanted, () => w)
   // Other plugins show the carried model and effort from the new conversation's start, not from its first prompt.
   await modelOf($)
   await publish($)
+}
+// The conversation an in-process /resume or /branch ends, until the next one's first event says which of the two it was.
+let left: string | null = null
+/** Another conversation goes on in this process: its model has read none of the lines given once a conversation. */
+function untold() {
+  standKey = null
+  toldBuild = null
+  testTold = null
+}
+/**
+ * The person went on in another conversation (an in-process /resume): an effort set by hand was for the one they left,
+ * and the status line showed its effort. Nothing shows until the first message, as after --resume in a new process.
+ * What one prompt or one turn sets needs no reset: a /resume typed while a turn runs waits for its end.
+ */
+function moveOn($: EngineInterface) {
+  handSet = null
+  untold()
+  $.ui.status(undefined)
 }
 /**
  * Publish for other plugins what the next main-loop request goes at and on: the effort, or null when the person's own
@@ -936,7 +953,7 @@ async function settle($: EngineInterface, next: Route, quiet = false) {
 }
 
 // An effort the person set by hand (/effort, or a plugin's picker that runs it), waiting for their next message: that
-// message is read as naming it. A /clear keeps it (the same process goes on).
+// message is read as naming it. A /clear keeps it (the same process goes on); a /resume of another conversation drops it.
 let handSet: Effort | null = null
 /**
  * The person's next message after an effort set by hand is read as naming that effort, unless it names one itself (or
@@ -1313,15 +1330,20 @@ export const register: Register = (on, options) => {
 
   // The main loop's agent in a session started with --agent: the classic event names it on the main thread (no agent_id).
   // After a /clear it is the new conversation's first event: the person's choice carried over is taken back there.
+  // On an in-process /resume it follows session.end and names the conversation resumed, while $ still reads the one
+  // left. A /branch ends its conversation as a resume does, but the copy ('fork') goes on with all it held.
   on('classic.SessionStart', async ($, e, next) => {
     if (e.agent_id === undefined) mainAgent = e.agent_type ?? ''
     if (e.source === 'clear') await resume($)
+    if (e.source === 'resume' && left !== null && e.session_id !== left) moveOn($)
+    left = null
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('session.end', async ($, e, next) => {
     // A conversation cleared before anything ran in it still holds the choice carried into it.
     await resume($)
+    if (e.reason === 'resume') left = e.sessionId
     if (e.reason === 'clear') cleared = { from: e.sessionId, mode: await read($, mode), wanted: await read($, wanted) }
     return next(e)
   }).catch(($, e, next) => next(e))
