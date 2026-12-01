@@ -25,16 +25,19 @@ const REPLIES: Record<string, string> = {
   'Go on with Fable': reply({ phase: 'implement', model: 'fable' }),
   'Go on with Sonnet at max': reply({ phase: 'implement', model: 'sonnet', asked: 'max' }),
   'Plan it at max': reply({ phase: 'plan', asked: 'max' }),
+  'Plan it on Fable': reply({ phase: 'plan', model: 'fable' }),
   [PLAN]: reply({ phase: 'plan', buildModel: 'sonnet' }),
 }
 
 /**
  * One process, its plugin state kept per conversation as Claude Code keeps it. resume and branch go through the engine's
  * own order: session.end (reason 'resume'), then classic.SessionStart naming the next conversation, both under the id
- * and state of the one left; then the next id, its state empty but for the work kept with it.
+ * and state of the one left; then the next id, its state empty but for the work kept with it (so too where the next one
+ * is the same), and only then what a hook left for later (clock.after).
  */
-async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; model?: string } = {}) {
-  const seen = { id: 'a', status: null as string | undefined | null, sent: [] as unknown[], context: [] as string[], prompts: [] as string[] }
+async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; model?: string; models?: Record<string, string>; late?: true } = {}) {
+  const model = () => opts.models?.[seen.id] ?? opts.model ?? SESSION
+  const seen = { id: 'a', models: [] as string[], status: null as string | undefined | null, sent: [] as unknown[], context: [] as string[], prompts: [] as string[] }
   let state = new Map<string, { value: unknown; version: number }>()
   on('state.get', (_$, e) => ({ value: state.get(`${e.plugin}/${e.key}`) ?? { value: undefined, version: 0 } }) as never)
   on('state.set', (_$, e) => {
@@ -43,13 +46,20 @@ async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; mode
     return { value: { isSet: true, version } } as never
   })
   on('command.register', () => ({ value: { command: 'effort-pilot' } }))
-  on('session.model', () => ({ value: opts.model ?? SESSION }))
+  on('session.model', () => ({ value: model() }))
   on('session.id', () => ({ value: seen.id }))
   on('session.messages', () => ({ value: [] }))
   on('session.start', () => ({ cwd: '/' }))
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   on('session.append', (_$, e, next) => next(e))
   on('clock.now', () => ({ value: 0 }))
+  let bound = () => { /* nothing waits yet */ }
+  let binding: Promise<void> | null = null
+  on('clock.after', async (_$, e) => {
+    await binding
+    if (opts.late) return { deny: 'not yet' } as never
+    return { value: undefined } as never
+  })
   on('model.complete', (_$, e) => {
     seen.prompts.push(e.prompt)
     const message = e.prompt.slice(e.prompt.lastIndexOf('new message:'))
@@ -75,6 +85,7 @@ async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; mode
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.step', async function* (_$, e) {
     seen.sent.push(e.effort)
+    seen.models.push(e.model)
     return { turnId: e.turnId, index: e.index, answer: 'ok', toolUses: [], usage } as never
   })
   const bind = (id: string, task?: Task) => {
@@ -82,11 +93,20 @@ async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; mode
     state = new Map(task ? [['effort-pilot/task', { value: { shape: 'task-1', value: task }, version: 1 }]] : [])
   }
   const swap = async (id: string, source: 'resume' | 'fork', task?: Task) => {
+    binding = new Promise(done => { bound = done })
     await $.session.end({ reason: 'resume', sessionId: seen.id, resume: { id: seen.id } } as never)
     await $.classic.SessionStart({ source, session_id: id } as never)
     bind(id, task)
+    bound()
+    await settled()
   }
+  const value = (key: string) => (state.get(`effort-pilot/${key}`)?.value as { value?: unknown } | undefined)?.value ?? null
   let n = 0
+  // What a hook left for later has run.
+  const settled = async () => {
+    const { setTimeout } = globalThis as unknown as { setTimeout: (fn: () => void, ms: number) => void }
+    for (let i = 0; i < 100 && !state.has('effort-pilot/effectiveModel'); i++) await new Promise<void>(done => setTimeout(done, 5))
+  }
   const run = (command: string, args: string) =>
     $.command.run({ command, args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } })
   return {
@@ -104,13 +124,19 @@ async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; mode
     },
     effort: (level: string) => run('effort', level),
     pilot: (verb: string) => run('effort-pilot', verb),
+    says: async () => (await run('effort-pilot', '')).text,
+    model: (name: string) => run('model', name),
+    published: () => ({
+      effort: (value('effective') as { effort: string } | null)?.effort ?? null,
+      model: (value('effectiveModel') as { model: string } | null)?.model ?? null,
+    }),
     turn: async (text: string, permission: 'default' | 'plan' = 'default') => {
       const turnId = `t${++n}`
       seen.context = []
       await $.prompt.submit({ text, origin: { kind: 'composer' } } as never)
       await $.classic.UserPromptSubmit({ prompt: text, permission_mode: permission } as never)
       await $.turn.start({ text, turnId })
-      for await (const _ of $.turn.step({ turnId, index: 0, model: opts.model ?? SESSION, effort: 'high', messageCount: n })) { /* drain */ }
+      for await (const _ of $.turn.step({ turnId, index: 0, model: model(), effort: 'high', messageCount: n })) { /* drain */ }
       await $.turn.complete({ turnId, answer: 'done', durationMs: 5, isAborted: false, reason: 'answer' } as never)
     },
   }
@@ -371,5 +397,173 @@ describe('the status line after /clear, before the first message', () => {
     await clear('b')
     await turn('No answer, please')
     expect(seen.status).toBe('effort: your own · the classifier gave no answer')
+  })
+})
+
+describe('what the person said of the whole session, over an in-process /resume', () => {
+  test('the pilot turned off stays off: no call, no effort, nothing on the status line', async ($, on) => {
+    const { seen, start, turn, pilot, clear, resume, says, published } = await host($, on)
+    await start('startup')
+    await pilot('off')
+    await clear('a2')
+    await resume('b')
+    expect(seen.status).toBe(undefined)
+    expect(published()).toEqual({ effort: null, model: null })
+    await turn('Add an export button')
+    expect(seen.prompts).toHaveLength(0)
+    expect(seen.sent).toEqual(['high'])
+    expect(await says()).toBe('Effort Pilot: off')
+  })
+
+  test('shadow mode stays: it shows the pick and sets no effort', async ($, on) => {
+    const { seen, start, turn, pilot, resume, says } = await host($, on)
+    await start('startup')
+    await turn('Add an export button')
+    await pilot('shadow')
+    await resume('b')
+    expect(seen.status).toBe('effort (shadow)')
+    expect(await says()).toBe('Effort Pilot: shadow')
+    await turn('Fix the typo in the README title')
+    expect(seen.sent.at(-1)).toBe('high')
+    expect(seen.status).toBe('effort (shadow): low trivial')
+  })
+
+  test('a model asked for in words holds: named at once, published, and used by the next request', async ($, on) => {
+    const { seen, start, turn, clear, resume, says, published } = await host($, on)
+    await start('startup')
+    await turn('Go on with Fable')
+    await clear('a2')
+    await turn('Add an export button')
+    await resume('b')
+    expect(seen.status).toBe('on fable, as you asked')
+    expect(published()).toEqual({ effort: null, model: 'fable' })
+    expect(await says()).toBe('Effort Pilot: auto · on fable, as you asked')
+    await turn('Fix the typo in the README title')
+    expect(seen.models.at(-1)).toBe('fable')
+    expect(seen.sent.at(-1)).toBe('low')
+    expect(seen.status).toBe('effort: low trivial · fable')
+  })
+
+  test('the effort held on an asked model the pilot does not steer holds with it', async ($, on) => {
+    const { seen, start, turn, resume } = await host($, on)
+    await start('startup')
+    await turn('Go on with Sonnet at max')
+    await resume('b')
+    expect(seen.status).toBe('effort: max · you asked · sonnet')
+    await turn('Add an export button')
+    expect([seen.models.at(-1), seen.sent.at(-1)]).toEqual(['sonnet', 'max'])
+  })
+
+  test('the work under way in the conversation opened still comes back beside an asked model', async ($, on) => {
+    const { seen, start, turn, resume } = await host($, on, { kept: { b: KEPT } })
+    await start('startup')
+    await turn('Go on with Fable')
+    await resume('b')
+    expect(seen.status).toBe('on fable, as you asked')
+    await turn('And a unit test for it')
+    expect([seen.models.at(-1), seen.sent.at(-1)]).toEqual(['fable', 'xhigh'])
+  })
+
+  test('a model asked for the planning holds as any ask does', async ($, on) => {
+    const { seen, start, turn, resume, says } = await host($, on)
+    await start('startup')
+    await turn('Plan it on Fable', 'plan')
+    await resume('b')
+    expect(seen.status).toBe(undefined)
+    expect(await says()).toBe('Effort Pilot: auto · on fable, as you asked')
+    await turn('Add an export button')
+    expect(seen.models.at(-1)).toBe('fable')
+  })
+
+  test('the latest say wins over what the conversation held when it was left', async ($, on) => {
+    const { seen, start, turn, pilot, model, resume, says } = await host($, on)
+    await start('startup')
+    await pilot('off')
+    await resume('b')
+    await pilot('on')
+    await turn('Go on with Fable')
+    await resume('a')
+    expect(await says()).toBe('Effort Pilot: auto · on fable, as you asked')
+    await model('opus')
+    await resume('b')
+    expect(await says()).toBe('Effort Pilot: auto')
+    await turn('Add an export button')
+    expect(seen.models.at(-1)).toBe(SESSION)
+  })
+
+  test('a message that goes before the plugin was called in the new conversation finds it too', async ($, on) => {
+    const { seen, start, turn, pilot, resume } = await host($, on, { late: true })
+    await start('startup')
+    await pilot('off')
+    await resume('b')
+    await turn('Add an export button')
+    expect(seen.prompts).toHaveLength(0)
+    expect(seen.sent).toEqual(['high'])
+  })
+
+  test('holds over two in a row with nothing run between them', async ($, on) => {
+    const { start, pilot, resume, says } = await host($, on)
+    await start('startup')
+    await pilot('off')
+    await resume('b')
+    await resume('c')
+    expect(await says()).toBe('Effort Pilot: off')
+  })
+
+  test('is held back in a conversation on a model the pilot does not steer, and back in the next one', async ($, on) => {
+    const { seen, start, turn, resume, says, published } = await host($, on, { models: { b: 'claude-haiku-5-5' } })
+    await start('startup')
+    await turn('Go on with Fable')
+    await resume('b')
+    expect(seen.status).toBe(undefined)
+    expect(published().model).toBe(null)
+    expect(await says()).toBe('Effort Pilot: auto')
+    await turn('Add an export button')
+    expect(seen.models.at(-1)).toBe('claude-haiku-5-5')
+    await resume('a')
+    expect(await says()).toBe('Effort Pilot: auto · on fable, as you asked')
+    await turn('Add an export button')
+    expect(seen.models.at(-1)).toBe('fable')
+  })
+
+  test('a process that begins with --resume starts with the pilot on, on the session\'s own model', async ($, on) => {
+    const { start, says } = await host($, on)
+    await start('resume')
+    expect(await says()).toBe('Effort Pilot: auto')
+  })
+})
+
+describe('what the person said of the whole session, where the same conversation goes on', () => {
+  test('a /branch keeps the pilot off', async ($, on) => {
+    const { seen, start, turn, pilot, branch, says } = await host($, on)
+    await start('startup')
+    await pilot('off')
+    await branch('copy')
+    expect(await says()).toBe('Effort Pilot: off')
+    await turn('Add an export button')
+    expect(seen.sent).toEqual(['high'])
+  })
+
+  test('a /branch keeps an asked model, and the status line as it stood', async ($, on) => {
+    const { seen, start, turn, branch, published } = await host($, on)
+    await start('startup')
+    await turn('Go on with Fable')
+    await branch('copy')
+    expect(seen.status).toBe('effort: med implement · fable')
+    expect(published().model).toBe('fable')
+    await turn('And a unit test for it')
+    expect(seen.models.at(-1)).toBe('fable')
+  })
+
+  test('a /resume of the conversation one is in keeps the pilot off, and an asked model', async ($, on) => {
+    const { seen, start, turn, pilot, resume, says } = await host($, on)
+    await start('startup')
+    await turn('Go on with Fable')
+    await resume('a')
+    expect(await says()).toBe('Effort Pilot: auto · on fable, as you asked')
+    expect(seen.status).toBe('effort: med implement · fable')
+    await pilot('off')
+    await resume('a')
+    expect(await says()).toBe('Effort Pilot: off')
   })
 })

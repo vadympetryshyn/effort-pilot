@@ -204,12 +204,17 @@ function otherFamily(of: string) {
 /** A model the main loop's requests go on instead of the session's, and why: asked in words, asked for the plan, the setting. */
 type Alt = { model: string; source: 'asked' | 'plan' | 'setting' }
 /**
+ * The model the person asked for in words, where it takes effect: not while the session's own model (name) is one the
+ * pilot does not steer, as a conversation resumed on such a model (Claude Code brings its model back with it).
+ */
+const wantedOn = async ($: EngineInterface, name: string) => (managed(name) ? await read($, wanted) : null)
+/**
  * The model the main loop's next request goes on, where not the session's own (name): in plan mode a model the person
  * asked for the plan, else the plan-mode model; otherwise the model the person asked for. The person's words beat the
  * setting. Undefined: the session's own model.
  */
 async function altOf($: EngineInterface, name: string): Promise<Alt | undefined> {
-  const w = (await read($, mode)) === 'auto' ? await read($, wanted) : null
+  const w = (await read($, mode)) === 'auto' ? await wantedOn($, name) : null
   const inPlan = await read($, planMode)
   // Out of plan mode (planForPlans), any model the person named beats the setting.
   const set = inPlan || !w ? await planModel($, name) : undefined
@@ -232,29 +237,33 @@ async function modelOf($: EngineInterface) {
   if (name) await update($, model, () => name)
   return name
 }
-// The person's say over the pilot (off or shadow), carried over a /clear: the new conversation starts with empty state
-// and no session.start. A new process starts at auto.
-// A model the person asked for is carried too: it holds for the rest of the session's main loop.
-// plan: plan mode (which a /clear does not leave) held it, and the status line says nothing of the work that ended.
-let cleared: { from: string; mode: Mode; wanted: { model: string; effort: Effort | null; plan: boolean } | null; plan: boolean } | null = null
-// The status line is a conversation's that a /clear began (opened), until its first message is routed.
+// The person's say over the pilot (off or shadow) and a model they asked for, which hold for the rest of the process:
+// carried over a /clear, an in-process /resume and a /branch, after each of which Claude Code goes on with empty state
+// and no session.start. A new process starts at auto, on the session's own model.
+// from: the conversation left; null where the next one is the same (a /resume of it empties its state all the same).
+// same: it goes on (that, or a /branch), so the status line and what its model was told stand. plan: plan mode, which
+// goes on too, held it; the status line then says nothing of what the next message goes at.
+type Carried = { from: string | null; mode: Mode; wanted: { model: string; effort: Effort | null; plan: boolean } | null; plan: boolean; same: boolean }
+let carried: Carried | null = null
+// The status line is a conversation's that a /clear or a /resume opened (opened), until its first message is routed.
 let opening = false
-/** In the conversation a /clear started: take back the person's mode and asked model from the one it ended. */
+/** In the conversation that follows the one left in this process: take back the person's mode and asked model. */
 async function resume($: EngineInterface) {
-  if (!cleared || (await $.session.id()) === cleared.from) return
-  const { mode: m, wanted: w, plan } = cleared
-  cleared = null
-  // In plan mode what the status line says is still what the next message goes at.
-  opening = !plan
-  untold()
-  await update($, mode, () => m)
-  await update($, wanted, () => w)
+  const c = carried
+  if (!c || (await $.session.id()) === c.from) return
+  if (!c.same) {
+    // In plan mode what the status line says is still what the next message goes at.
+    opening = !c.plan
+    untold()
+  }
+  await update($, mode, () => c.mode)
+  await update($, wanted, () => c.wanted)
+  // Once written: an event that begins meanwhile reads the state as it stood, and writes the same.
+  if (carried === c) carried = null
   // Other plugins show the carried model and effort from the new conversation's start, not from its first prompt.
   await modelOf($)
   await publish($)
 }
-// The conversation an in-process /resume or /branch ends, until the next one's first event says which of the two it was.
-let left: string | null = null
 /** Another conversation goes on in this process: its model has read none of the lines given once a conversation. */
 function untold() {
   standKey = null
@@ -263,7 +272,7 @@ function untold() {
 }
 /**
  * The person went on in another conversation (an in-process /resume): an effort set by hand was for the one they left,
- * and the status line showed its effort. Nothing shows until the first message, as after --resume in a new process.
+ * and the status line showed its effort. Until the first message it shows only what still holds (opened).
  * What one prompt or one turn sets needs no reset: a /resume typed while a turn runs waits for its end.
  */
 function moveOn($: EngineInterface) {
@@ -273,8 +282,8 @@ function moveOn($: EngineInterface) {
   $.ui.status(undefined)
 }
 /**
- * The status line of a conversation a /clear began, before its first message: the effort the person set by hand for that
- * message, shadow mode, the model they asked for (each goes over the /clear), or why the pilot stands aside; else none.
+ * The status line of a conversation a /clear or a /resume opened, before its first message: the effort the person set by
+ * hand for that message, shadow mode, the model they asked for, or why the pilot stands aside; else none.
  * Was: the effort of the conversation that ended stayed on it until the first message.
  */
 async function opened($: EngineInterface): Promise<string | undefined> {
@@ -294,7 +303,7 @@ async function opened($: EngineInterface): Promise<string | undefined> {
 }
 /**
  * Publish for other plugins what the next main-loop request goes at and on: the effort, or null when the person's own
- * setting stands; the model, or null when it goes on the session's own. The status line a /clear left follows it.
+ * setting stands; the model, or null when it goes on the session's own. The status line of a conversation just opened follows it.
  */
 async function publish($: EngineInterface) {
   if (opening) $.ui.status(await opened($))
@@ -1358,25 +1367,31 @@ export const register: Register = (on, options) => {
 
   // The main loop's agent in a session started with --agent: the classic event names it on the main thread (no agent_id).
   // After a /clear it is the new conversation's first event: the person's choice carried over is taken back there.
-  // On an in-process /resume it follows session.end and names the conversation resumed, while $ still reads the one
-  // left. A /branch ends its conversation as a resume does, but the copy ('fork') goes on with all it held.
+  // On an in-process /resume or /branch it follows session.end and names the conversation that goes on, while $ still
+  // reads the one left: the choice is taken back once the engine has moved, in a call of its own (clock.after).
   on('classic.SessionStart', async ($, e, next) => {
     if (e.agent_id === undefined) mainAgent = e.agent_type ?? ''
     if (e.source === 'clear') await resume($)
-    if (e.source === 'resume' && left !== null && e.session_id !== left) moveOn($)
-    left = null
+    const c = carried
+    if (c && (e.source === 'resume' || e.source === 'fork')) {
+      c.same = e.source === 'fork' || e.session_id === c.from
+      if (e.session_id === c.from) c.from = null
+      if (!c.same) moveOn($)
+      $.clock.after(0, () => resume($).catch(err => $.ui.log(`effort-pilot: could not take back the mode and the asked model: ${String(err)}`)))
+    }
     return next(e)
   }).catch(($, e, next) => next(e))
 
   on('session.end', async ($, e, next) => {
-    // A conversation cleared before anything ran in it still holds the choice carried into it.
+    // A conversation left before anything ran in it still holds the choice carried into it.
     await resume($)
-    if (e.reason === 'resume') left = e.sessionId
-    if (e.reason === 'clear') {
+    if (e.reason === 'clear' || e.reason === 'resume') {
       const t = await taskNow($)
-      // An effort or a test stage named for the planning ends with it; an effort set by hand does not.
-      const plan = (await read($, planMode)) && (!t?.asked || handSet !== null) && !testTag(t)
-      cleared = { from: e.sessionId, mode: await read($, mode), wanted: await read($, wanted), plan }
+      const inPlan = await read($, planMode)
+      // Over a /clear the line stays in plan mode; an effort or a test stage named for the planning ends with it, an
+      // effort set by hand does not.
+      const plan = inPlan && (e.reason === 'resume' || ((!t?.asked || handSet !== null) && !testTag(t)))
+      carried = { from: e.sessionId, mode: await read($, mode), wanted: await read($, wanted), plan, same: false }
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1438,7 +1453,7 @@ export const register: Register = (on, options) => {
     const why = aside(name)
     const off = why ? ` · ${asideText(name, why)}` : ''
     const measured = measuring ? ` · measuring, ${Math.round(controlShare * 100)}% control turns` : ''
-    const w = await read($, wanted)
+    const w = await wantedOn($, name)
     const stage = testWords(await heldTest($))
     const planNote = `${w ? ` · on ${w.model}${w.effort ? ` at ${w.effort}` : ''}, as you asked` : ''}${stage ? ` · testing in a subagent ${stage}, as you asked` : ''}${config.planModel ? ` · ${config.planForPlans ? 'plans and plan mode' : 'plan mode'} on ${config.planModel}` : ''}`
     return { text: `Effort Pilot: ${await read($, mode)}${off}${planNote}${measured}` }
