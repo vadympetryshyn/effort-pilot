@@ -295,6 +295,35 @@ export function testStage(pick: Pick<Route, 'testModel' | 'test'> | null, task?:
   return { ...(testModel ? { testModel } : {}), ...(test ? { test } : {}) }
 }
 
+/** How much of the message that began the work is kept: as much as the classifier's prompt reads of it. */
+const TASK_TEXT = 600
+/** The message that began the work, cut to what is kept; never through the middle of a character. */
+export const taskText = (text: string) => text.slice(0, TASK_TEXT).replace(/[\uD800-\uDBFF]$/, '')
+/**
+ * A stored work under way, checked: it comes back from the transcript, a file anyone may edit, and its effort and models
+ * go on requests. Null where any part of it is not what the pilot writes; a field it does not know is dropped.
+ */
+export function taskOf(v: unknown): Task | null {
+  if (!v || typeof v !== 'object') return null
+  const { phase, hard, effort, text, asked, build, test, buildModel, testModel, fromPlan } = v as Record<string, unknown>
+  const isLevel = (x: unknown): x is Effort => EFFORTS.some(l => l === x)
+  const isPhase = (x: unknown): x is Phase => PHASES.some(p => p === x)
+  if (!isPhase(phase) || !isLevel(effort) || typeof hard !== 'boolean' || typeof text !== 'string') return null
+  const out: Task = { phase, hard, effort, text: taskText(text) }
+  for (const [key, x] of Object.entries({ asked, build, test }) as ['asked' | 'build' | 'test', unknown][]) {
+    if (x === undefined) continue
+    if (!isLevel(x)) return null
+    out[key] = x
+  }
+  for (const [key, x] of Object.entries({ buildModel, testModel }) as ['buildModel' | 'testModel', unknown][]) {
+    if (x === undefined) continue
+    if (typeof x !== 'string' || modelId(x) !== x) return null
+    out[key] = x
+  }
+  if (fromPlan === undefined) return out
+  return fromPlan === true ? { ...out, fromPlan } : null
+}
+
 /** The work without the effort the person asked for: the rule's effort again. */
 export function unasked(task: Task, config: Config = DEFAULTS): Task {
   const { asked: _a, build: _b, ...rest } = task

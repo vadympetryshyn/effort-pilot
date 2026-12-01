@@ -4,7 +4,7 @@ import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 import type { AgentRun, Config, Effort, Mode, Route, Spend, Tally, Task, TurnRecord, Who } from '../types'
 import {
   afterPlan, agreed, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, EFFORTS, flagOn, forAgent, forNotice, forSkill, fromBrief, listedAgent, managed as managedBy, modelId, versionOf,
-  midTurn, noticeOf, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, testStage, wholeRequest,
+  midTurn, noticeOf, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest,
 } from './route'
 import type { Aside, Step } from './route'
 import { board as drawBoard, PANE, PANE_TITLE } from './board'
@@ -55,6 +55,16 @@ const EMPTY = {
   base: null as Effort | null, sent: null as Effort | null, at: 0, trace: [] as [Effort | null, number][],
 }
 const task = atom({ plugin: 'effort-pilot', key: 'task' } as const, null as Task | null, { shape: 'task-1' })
+/** The work under way. Restored on a resume from the transcript, a file anyone may edit: one that does not hold up is none. */
+const taskNow = async ($: EngineInterface) => taskOf(await read($, task))
+/**
+ * Every write of the work under way. It lasts with the conversation: a resume or a fork brings it back, a rewind puts
+ * back what stood there, /clear starts without it. Its text is cut to what is read of it: a kept value has a size limit.
+ * Was: a resumed session guessed its work from its last messages, and lost an effort asked for and a plan's build.
+ * A Claude Code that keeps no values (before 2.1.333) ignores the option, and the guess (seed) stands in.
+ */
+const setTask = ($: EngineInterface, next: Task) =>
+  update($, task, () => ({ ...next, text: taskText(next.text) }), { lasts: 'transcript' })
 const planMode = atom({ plugin: 'effort-pilot', key: 'planMode' } as const, false)
 const NONE: Spend = { calls: 0, input: 0, out: 0, cacheRead: 0, cacheWrite: 0, ms: 0 }
 const spend = atom({ plugin: 'effort-pilot', key: 'spend' } as const, NONE, { shape: 'spend-1' })
@@ -78,7 +88,7 @@ const wanted = atom({ plugin: 'effort-pilot', key: 'wanted' } as const, null, { 
 
 /** Plan mode's effort: the plan effort, or the one the person asked for the planning. */
 async function planLevel($: EngineInterface): Promise<Effort> {
-  return (await read($, task))?.asked ?? config.plan
+  return (await taskNow($))?.asked ?? config.plan
 }
 /**
  * The model the main loop's requests go on while plan mode lasts (the planModeModel setting), or undefined where they go
@@ -96,7 +106,7 @@ async function planModel($: EngineInterface, name: string): Promise<string | und
   return config.planModel
 }
 // The text of the last plan the work under way was (the carried task's): a follow-up that reasons about that plan
-// (analyze, carried with the plan's text) is still the plan's work.
+// (analyze, carried with the plan's text) is still the plan's work. Kept with the conversation, as the work it is compared to is.
 const planText = atom({ plugin: 'effort-pilot', key: 'planText' } as const, '')
 /**
  * With planForPlans on, the work under way is a plan read from a message outside plan mode: the carried task, never the
@@ -105,7 +115,7 @@ const planText = atom({ plugin: 'effort-pilot', key: 'planText' } as const, '')
  * the prompt cache: it must not flicker.
  */
 async function planWork($: EngineInterface) {
-  const t = await read($, task)
+  const t = await taskNow($)
   if (t?.phase === 'plan') return true
   return t?.phase === 'analyze' && t.text !== '' && t.text === (await read($, planText))
 }
@@ -121,8 +131,8 @@ async function forPlans($: EngineInterface) {
  * person. Nothing where a model the person named takes over: its own line says where the requests go.
  */
 async function planSwitch($: EngineInterface, before: string | undefined, fromPlan = false) {
-  const t = await read($, task)
-  if (t?.phase === 'plan' && t.text !== (await read($, planText))) await update($, planText, () => t.text)
+  const t = await taskNow($)
+  if (t?.phase === 'plan' && t.text !== (await read($, planText))) await update($, planText, () => t.text, { lasts: 'transcript' })
   const now = await forPlans($)
   // Building on the session's model (the person's /model choice) where they may expect another: a line once.
   if (!now) await ownBuild($, fromPlan)
@@ -162,7 +172,7 @@ async function ownBuild($: EngineInterface, fromPlan = false) {
   const w = await read($, who)
   // A headless session run as an agent: its later inputs are routed as anyone's, but no person reads the line.
   if (w === null || w === 'agent' || sessionAgent()) return
-  const t = await read($, task)
+  const t = await taskNow($)
   if (t?.phase !== 'implement' && t?.phase !== 'fix') return
   const name = await read($, model)
   if (!managed(name) || (await altModel($, name))) return
@@ -271,14 +281,14 @@ async function setPlan($: EngineInterface, isPlan: boolean, prompt = '') {
   if (left && r) $.ui.status(await statusOf($, r))
   if (isPlan) {
     await update($, planned, () => true)
-    const t = await read($, task)
+    const t = await taskNow($)
     // What the turn's prompt asked for (the planning's effort, the build's) holds through the plan.
     const effort = lastPick?.asked ?? config.plan
-    await update($, task, () => ({
+    await setTask($, {
       phase: 'plan' as const, hard: false, effort, text: prompt.trim() ? prompt : t?.text ?? '',
       ...(lastPick?.asked ? { asked: lastPick.asked } : {}), ...(lastPick?.build ? { build: lastPick.build } : {}),
       ...(lastPick?.buildModel ? { buildModel: lastPick.buildModel } : {}), ...testStage(lastPick, t),
-    }))
+    })
     await update($, arm, () => 'auto' as const)
     // Through settle, so the status line, the trail and the band show it: the classic hook that reports plan mode
     // runs after prompt.submit has classified the prompt typed with it.
@@ -333,7 +343,7 @@ async function begin($: EngineInterface, text: string, kind: string, handBack = 
   }
   if (!notice && (await briefed($, text))) return
   if (!notice) await seed($, text).catch(err => $.ui.log(`effort-pilot: could not read the session so far: ${String(err)}`))
-  const work = await read($, task)
+  const work = await taskNow($)
   const plans = await forPlans($)
   // The plan this message may move on from: plan mode's (left by Shift+Tab before it), or one read outside it.
   const fromPlan = (left && work?.phase === 'plan') || (await planBound($))
@@ -349,7 +359,7 @@ async function begin($: EngineInterface, text: string, kind: string, handBack = 
   // agree runs the same either way and tells the comparison nothing.
   // An effort the person asked for is theirs: never a control turn.
   await update($, arm, () => (next && !next.asked && differs(next.effort) && Math.random() < share0 ? 'control' : 'auto'))
-  if (carried) await update($, task, () => carried.task)
+  if (carried) await setTask($, carried.task)
   // A model this message switches to toasts once, with its effort (wantModel, planSwitch): no effort toast beside it.
   const moves = !!carried && (await forPlans($)) !== plans
   if (next) await settle($, next, !!(carried && pick && carried.route.model) || moves)
@@ -390,7 +400,7 @@ const sessionAgent = () => (interactive === false ? config.sessionAgent || mainA
  */
 async function briefed($: EngineInterface, text: string) {
   const type = sessionAgent()
-  if (!type || (await read($, task)) !== null || (await read($, route)) !== null) return false
+  if (!type || (await taskNow($)) !== null || (await read($, route)) !== null) return false
   if (recentOf(await $.session.messages().catch(() => []), text)) return false
   const { route: read0 } = await ask($, briefPrompt(type, '', text, null, await noUltrathink($)), true).catch(() => ({ route: null }))
   // A brief is the launcher's text, not the person's: a level it seems to name is no ask.
@@ -401,7 +411,7 @@ async function briefed($: EngineInterface, text: string) {
   const next = forAgent(pick, config)
   await update($, who, () => 'agent' as Who)
   await update($, arm, () => (differs(next.effort) && Math.random() < share() ? 'control' : 'auto'))
-  await update($, task, () => ({ phase: pick.phase, hard: pick.hard, effort: next.effort, text }))
+  await setTask($, { phase: pick.phase, hard: pick.hard, effort: next.effort, text })
   await settle($, next)
   await publish($)
   return true
@@ -412,12 +422,12 @@ async function asks($: EngineInterface, said: Route | null) {
   // A model named with it toasts once, with the effort (wantModel).
   const quiet = !!said?.model
   if (!said?.asked && !said?.build && !said?.buildModel && !said?.testModel && !said?.test) return
-  const t = await read($, task)
+  const t = await taskNow($)
   if (!t) return
-  await update($, task, () => ({
+  await setTask($, {
     ...t, ...(said.asked ? { asked: said.asked, effort: said.asked } : {}), ...(said.build ? { build: said.build } : {}),
     ...(said.buildModel ? { buildModel: said.buildModel } : {}), ...testStage(said, t),
-  }))
+  })
   if (!said.asked && !said.build) return
   const r = await read($, route)
   const level = said.asked ?? r?.effort ?? config.plan
@@ -482,7 +492,7 @@ let toldBuild: string | null = null
  * once too: it runs in a subagent once building has started.
  */
 async function buildNote($: EngineInterface) {
-  const t = await read($, task)
+  const t = await taskNow($)
   const test = testWords(t)
   if (t?.phase !== 'plan' || (!t.buildModel && !test)) return
   const key = `${t.buildModel ?? ''}|${test ?? ''}`
@@ -509,7 +519,7 @@ function testTag(t: Pick<Task, 'testModel' | 'test'> | null) {
 /** The test stage the work under way holds while the pilot steers the session (on, on a model it steers). */
 async function heldTest($: EngineInterface): Promise<Task | null> {
   if ((await read($, mode)) !== 'auto' || !managed(await read($, model))) return null
-  const t = await read($, task)
+  const t = await taskNow($)
   return t && (t.testModel || t.test) ? t : null
 }
 /**
@@ -753,16 +763,18 @@ async function askOnce($: EngineInterface, text: string, count: boolean) {
 }
 
 /**
- * The mod knows no work yet but the session has messages before this one (installed or reloaded mid-session,
- * or resumed): name the work under way from the session's last messages, once.
+ * The session has messages before this one, and nothing was routed in this process yet. No work known (installed or
+ * reloaded mid-session, resumed where no work was kept): name the work under way from the session's last messages, once.
+ * The work came back with a resume: only the agent's last answer is taken from them.
  */
 async function seed($: EngineInterface, current: string) {
-  if ((await read($, task)) !== null || (await read($, route)) !== null) return
+  if ((await read($, route)) !== null) return
+  const known = await taskNow($)
   const found = recentOf(await $.session.messages(), current)
   if (!found) return
-  const { route: r } = await ask($, seedPrompt(found.recent), true)
+  const r = known ? null : (await ask($, seedPrompt(found.recent), true)).route
   if (found.answer) await update($, lastAnswer, () => found.answer)
-  if (r) await update($, task, () => ({ phase: r.phase, hard: r.hard, effort: r.effort, text: found.request }))
+  if (r) await setTask($, { phase: r.phase, hard: r.hard, effort: r.effort, text: found.request })
 }
 
 /** The line a switch typed mid-turn left (told), kept for the model's next tool result (midLine). */
@@ -835,12 +847,12 @@ async function delivered($: EngineInterface, kind: string, text: string, pre: Ea
   }
   // A control turn stays at the person's own effort unless they name one now.
   if ((await read($, arm)) !== 'auto' && !pick?.asked) return
-  const took = pick ? midTurn(await read($, task), await read($, route), pick, text, config) : null
+  const took = pick ? midTurn(await taskNow($), await read($, route), pick, text, config) : null
   if (!took) return
   const plans = await forPlans($)
   const fromPlan = await planBound($)
   if (took.route?.asked) await update($, arm, () => 'auto' as const)
-  await update($, task, () => took.task)
+  await setTask($, took.task)
   // A test stage typed mid-turn for a build under way: its line goes with the next tool result.
   const test = await testLine($, true)
   if (test) midLine = midLine ? `${midLine} ${test}` : test
@@ -873,7 +885,7 @@ async function noUltrathink($: EngineInterface) {
 
 /** count: false for /effort-pilot classify, a test the person runs by hand. */
 async function classify($: EngineInterface, text: string, count = true, notice = false, midTurn = false): Promise<Route | null> {
-  const said = prompt(text, await read($, task), await read($, route), await read($, lastAnswer), notice, midTurn, await noUltrathink($))
+  const said = prompt(text, await taskNow($), await read($, route), await read($, lastAnswer), notice, midTurn, await noUltrathink($))
   const { route: r, took } = await ask($, said, count)
   if (!r?.asked && !r?.build && !r?.release && !r?.model && !r?.buildModel && !r?.testModel && !r?.test) {
     await update($, latency, () => took)
@@ -947,9 +959,9 @@ async function setByHand($: EngineInterface, l: Effort) {
   const m = await read($, mode)
   if (m === 'off') return
   handSet = l
-  const t = await read($, task)
+  const t = await taskNow($)
   if (t) {
-    await update($, task, () => ({ ...t, effort: l, asked: l }))
+    await setTask($, { ...t, effort: l, asked: l })
     await update($, arm, () => 'auto' as const)
     if (turnPlan) turnPlan = { effort: l, asked: true }
     const r = await read($, route)
@@ -963,10 +975,10 @@ async function setByHand($: EngineInterface, l: Effort) {
 
 /** An effort asked for in words is dropped: the rule chooses again for the work under way. */
 async function release($: EngineInterface) {
-  const t = await read($, task)
+  const t = await taskNow($)
   if (!t?.asked && !t?.build) return
   const back = unasked(t, config)
-  await update($, task, () => back)
+  await setTask($, back)
   const r = await read($, route)
   if (r?.asked) await settle($, { phase: back.phase, hard: back.hard, effort: back.effort, why: 'back to the rule' })
 }
@@ -1033,8 +1045,8 @@ async function rewrote($: EngineInterface, name: string, prev: Step, cur: Step) 
 /** An approved plan moves the work from planning to building: the build effort, not the planning one. */
 async function approved($: EngineInterface, plan: string): Promise<string | null> {
   if ((await read($, mode)) !== 'auto' || !managed(await modelOf($))) return null
-  const next = afterPlan(plan, await read($, task), config)
-  await update($, task, () => next.task)
+  const next = afterPlan(plan, await taskNow($), config)
+  await setTask($, next.task)
   await settle($, next.route, !!next.route.model)
   // A model asked for the build takes over now; the line that says so is the one added after the approval.
   await wantModel($, next.route, { plan: false, build: true })
@@ -1056,14 +1068,14 @@ async function approved($: EngineInterface, plan: string): Promise<string | null
 async function skillLoaded($: EngineInterface, name: string, args: string) {
   if ((await read($, planMode)) || (await read($, mode)) !== 'auto') return
   if ((await read($, who)) === null || !managed(await modelOf($))) return
-  const t = await read($, task)
+  const t = await taskNow($)
   if (t?.phase !== 'plan') return
   const { route: pick } = await ask($, skillPrompt(name, args, t), true).catch(() => ({ route: null }))
   const next = forSkill(t, pick, config)
   if (!next) return
   const plans = await forPlans($)
   const fromPlan = await planBound($)
-  await update($, task, () => next.task)
+  await setTask($, next.task)
   await update($, blind, () => false)
   const moves = (await forPlans($)) !== plans
   await settle($, next.route, !!next.route.model || moves)
@@ -1132,6 +1144,8 @@ type Decision = {
   listed: boolean
   acc: typeof EMPTY
   model: string
+  /** The parent's model, for a run whose call named none (its definition's model decides, then this one); else null. */
+  inherits: string | null
   /**
    * Why the pilot did not steer it, as known at spawn: the Agent call named an effort, CLAUDE_CODE_SUBAGENT_EFFORT is
    * set, the person's own say (shadow mode), a model a switch would rewrite the cache on, or its
@@ -1185,6 +1199,9 @@ async function unrouted($: EngineInterface) {
   typed = null
   await update($, who, () => null)
 }
+// The unmanaged model an agent type's own definition was last seen to pick (a run whose call named no model went on it,
+// not on its parent's): the spawn event does not say it. A run of the type on a managed model ends it.
+const ranOn = new Map<string, string>()
 const byBrief = new Map<string, Decision>()
 const byAgent = new Map<string, Decision>()
 // The effort each Agent call named, by its tool_use_id.
@@ -1571,10 +1588,14 @@ export const register: Register = (on, options) => {
     const d: Decision = {
       route: null, pick: null, task: resumed?.task ?? null, arm: 'auto', source: 'own', type: e.subagentType,
       description: e.description, checked: false, listed, acc: { ...EMPTY, at: await $.clock.now() }, model: '',
+      inherits: e.model === undefined && !e.resume ? e.parentModel : null,
       held, shown: null, nested: e.parentAgentId !== undefined, told: resumed?.told,
       ...(held === 'test' ? { test: e.resume ? resumed?.test : await testFor($, e.model) } : {}),
     }
-    if (!held && (builtin || listed)) {
+    // The model this run is expected on, where the call names none: a woken agent's own, or the one its type's definition
+    // was seen to pick. On one the pilot leaves alone there is nothing to classify or show: its first request tells it.
+    const usual = e.model !== undefined ? undefined : e.resume ? resumed?.model : ranOn.get(e.subagentType)
+    if (!held && (builtin || listed) && (!usual || managed(usual))) {
       const read0 = e.prompt.trim()
         ? (await ask($, briefPrompt(e.subagentType, e.description, e.prompt, d.task, await noUltrathink($)), true).catch(() => ({ route: null }))).route
         : null
@@ -1634,7 +1655,7 @@ export const register: Register = (on, options) => {
       await update($, acc, () => ({ ...EMPTY, at }))
       const plan = await read($, planMode)
       await update($, planned, () => plan)
-      const t = plan ? await read($, task) : null
+      const t = plan ? await taskNow($) : null
       turnPlan = plan ? { effort: t?.asked ?? config.plan, asked: !!t?.asked } : null
     } else if (!byAgent.has(e.agentId)) {
       const d = byBrief.get(e.text)
@@ -1655,6 +1676,9 @@ export const register: Register = (on, options) => {
       if (!d.checked) {
         d.checked = true
         d.model = e.model
+        // A run on its parent's unmanaged model tells nothing of its definition: it may only inherit.
+        if (d.inherits !== null && managed(e.model)) ranOn.delete(d.type)
+        else if (d.inherits !== null && !sameModel(e.model, d.inherits)) ranOn.set(d.type, e.model)
         // A model the pilot leaves alone, a number, or on the session's model an effort that is not the one the session
         // hands down: declared. On another model the effort is that model's saved one or its default, which no one
         // chose for this agent: steered by its brief. A listed agent's declared effort is not its decision.
