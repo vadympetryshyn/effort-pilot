@@ -10,9 +10,9 @@ import type { Task } from '../types'
 
 const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 const SESSION = 'claude-opus-5-5'
-type Fields = { phase: string; asked?: string; buildModel?: string; testModel?: string; test?: string; continues?: boolean }
+type Fields = { phase: string; asked?: string; model?: string; buildModel?: string; testModel?: string; test?: string; continues?: boolean }
 const reply = (f: Fields) => JSON.stringify({
-  phase: f.phase, hard: false, continues: f.continues ?? false, asked: f.asked ?? 'none', build: 'none', model: 'none',
+  phase: f.phase, hard: false, continues: f.continues ?? false, asked: f.asked ?? 'none', build: 'none', model: f.model ?? 'none',
   buildModel: f.buildModel ?? 'none', testModel: f.testModel ?? 'none', test: f.test ?? 'none', faulted: false, why: 'test',
 })
 const STAGE = 'Write the parser, then test it on Haiku at low.'
@@ -22,6 +22,9 @@ const REPLIES: Record<string, string> = {
   'Fix the typo in the README title': reply({ phase: 'trivial' }),
   'And a unit test for it': reply({ phase: 'implement', continues: true }),
   [STAGE]: reply({ phase: 'implement', testModel: 'haiku', test: 'low' }),
+  'Go on with Fable': reply({ phase: 'implement', model: 'fable' }),
+  'Go on with Sonnet at max': reply({ phase: 'implement', model: 'sonnet', asked: 'max' }),
+  'Plan it at max': reply({ phase: 'plan', asked: 'max' }),
   [PLAN]: reply({ phase: 'plan', buildModel: 'sonnet' }),
 }
 
@@ -51,6 +54,7 @@ async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; mode
     seen.prompts.push(e.prompt)
     const message = e.prompt.slice(e.prompt.lastIndexOf('new message:'))
     const key = Object.keys(REPLIES).find(k => message.includes(k))
+    if (message.includes('No answer')) return { value: { isAnswered: false, reason: 'aborted', usage } } as never
     return { value: { isAnswered: true, text: key === undefined ? REPLIES['Add an export button']! : REPLIES[key]!, usage } }
   })
   on('prompt.submit', (_$, e) => {
@@ -83,6 +87,8 @@ async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; mode
     bind(id, task)
   }
   let n = 0
+  const run = (command: string, args: string) =>
+    $.command.run({ command, args, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } })
   return {
     seen,
     resume: (id: string) => swap(id, 'resume', opts.kept?.[id]),
@@ -96,12 +102,13 @@ async function host($: Engine, on: On, opts: { kept?: Record<string, Task>; mode
       await $.session.start({ cwd: '/', surface: null, isInteractive: true })
       await $.classic.SessionStart({ source, session_id: seen.id } as never)
     },
-    effort: (level: string) => $.command.run({ command: 'effort', args: level, origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } }),
-    turn: async (text: string) => {
+    effort: (level: string) => run('effort', level),
+    pilot: (verb: string) => run('effort-pilot', verb),
+    turn: async (text: string, permission: 'default' | 'plan' = 'default') => {
       const turnId = `t${++n}`
       seen.context = []
       await $.prompt.submit({ text, origin: { kind: 'composer' } } as never)
-      await $.classic.UserPromptSubmit({ prompt: text, permission_mode: 'default' } as never)
+      await $.classic.UserPromptSubmit({ prompt: text, permission_mode: permission } as never)
       await $.turn.start({ text, turnId })
       for await (const _ of $.turn.step({ turnId, index: 0, model: opts.model ?? SESSION, effort: 'high', messageCount: n })) { /* drain */ }
       await $.turn.complete({ turnId, answer: 'done', durationMs: 5, isAborted: false, reason: 'answer' } as never)
@@ -255,5 +262,114 @@ describe('after /clear', () => {
     await clear('b')
     await turn(STAGE)
     expect(seen.context.join()).toContain('it read a test stage')
+  })
+})
+
+describe('the status line after /clear, before the first message', () => {
+  test('shows no effort of the conversation that ended', async ($, on) => {
+    const { seen, start, turn, clear } = await host($, on)
+    await start('startup')
+    await turn('Add an export button')
+    expect(seen.status).toBe('effort: med implement')
+    await clear('b')
+    expect(seen.status).toBe(undefined)
+    await turn('Fix the typo in the README title')
+    expect(seen.status).toBe('effort: low trivial')
+  })
+
+  test('keeps an effort set by hand, which the first message goes at', async ($, on) => {
+    const { seen, start, turn, effort, clear } = await host($, on)
+    await start('startup')
+    await turn('Add an export button')
+    await effort('max')
+    await clear('b')
+    expect(seen.status).toBe('effort: max · you asked')
+    await turn('Fix the typo in the README title')
+    expect(seen.sent.at(-1)).toBe('max')
+  })
+
+  test('names no effort once the one set by hand is dropped, and the one set after it', async ($, on) => {
+    const { seen, start, turn, effort, clear } = await host($, on)
+    await start('startup')
+    await turn('Add an export button')
+    await effort('max')
+    await clear('b')
+    await effort('auto')
+    expect(seen.status).toBe(undefined)
+    await effort('xhigh')
+    expect(seen.status).toBe('effort: xhigh · you asked')
+  })
+
+  test('says shadow mode, with no effort of the work that ended, until it is left', async ($, on) => {
+    const { seen, start, turn, pilot, clear } = await host($, on)
+    await start('startup')
+    await turn('Add an export button')
+    await pilot('shadow')
+    await clear('b')
+    expect(seen.status).toBe('effort (shadow)')
+    await pilot('on')
+    expect(seen.status).toBe(undefined)
+  })
+
+  test('stays empty with the pilot off', async ($, on) => {
+    const { seen, start, turn, pilot, clear } = await host($, on)
+    await start('startup')
+    await turn('Add an export button')
+    await pilot('off')
+    await clear('b')
+    expect(seen.status).toBe(undefined)
+  })
+
+  test('names the model the person asked for, with no effort of the work that ended', async ($, on) => {
+    const { seen, start, turn, clear } = await host($, on)
+    await start('startup')
+    await turn('Go on with Fable')
+    expect(seen.status).toBe('effort: med implement · fable')
+    await clear('b')
+    expect(seen.status).toBe('on fable, as you asked')
+  })
+
+  test('names the effort held on an asked model the pilot does not steer', async ($, on) => {
+    const { seen, start, turn, clear } = await host($, on)
+    await start('startup')
+    await turn('Go on with Sonnet at max')
+    await clear('b')
+    expect(seen.status).toBe('effort: max · you asked · sonnet')
+  })
+
+  test('still says why the pilot stands aside', async ($, on) => {
+    const { seen, start, turn, clear } = await host($, on, { model: 'claude-opus-4-6' })
+    await start('startup')
+    await turn('Add an export button')
+    const said = seen.status
+    expect(said).toContain('effort: your own')
+    await clear('b')
+    expect(seen.status).toBe(said)
+  })
+
+  test('keeps plan mode\'s effort: a /clear does not leave plan mode', async ($, on) => {
+    const { seen, start, turn, clear } = await host($, on)
+    await start('startup')
+    await turn('Plan a CSV export.', 'plan')
+    await clear('b')
+    expect(seen.status).toBe('effort: high plan')
+  })
+
+  test('drops an effort named for the planning that ended', async ($, on) => {
+    const { seen, start, turn, clear } = await host($, on)
+    await start('startup')
+    await turn('Plan it at max', 'plan')
+    expect(seen.status).toBe('effort: max · you asked')
+    await clear('b')
+    expect(seen.status).toBe(undefined)
+  })
+
+  test('the classifier giving no answer to the first message is what it then says', async ($, on) => {
+    const { seen, start, turn, clear } = await host($, on)
+    await start('startup')
+    await turn('Add an export button')
+    await clear('b')
+    await turn('No answer, please')
+    expect(seen.status).toBe('effort: your own · the classifier gave no answer')
   })
 })

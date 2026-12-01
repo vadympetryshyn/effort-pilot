@@ -235,12 +235,17 @@ async function modelOf($: EngineInterface) {
 // The person's say over the pilot (off or shadow), carried over a /clear: the new conversation starts with empty state
 // and no session.start. A new process starts at auto.
 // A model the person asked for is carried too: it holds for the rest of the session's main loop.
-let cleared: { from: string; mode: Mode; wanted: { model: string; effort: Effort | null; plan: boolean } | null } | null = null
+// plan: plan mode (which a /clear does not leave) held it, and the status line says nothing of the work that ended.
+let cleared: { from: string; mode: Mode; wanted: { model: string; effort: Effort | null; plan: boolean } | null; plan: boolean } | null = null
+// The status line is a conversation's that a /clear began (opened), until its first message is routed.
+let opening = false
 /** In the conversation a /clear started: take back the person's mode and asked model from the one it ended. */
 async function resume($: EngineInterface) {
   if (!cleared || (await $.session.id()) === cleared.from) return
-  const { mode: m, wanted: w } = cleared
+  const { mode: m, wanted: w, plan } = cleared
   cleared = null
+  // In plan mode what the status line says is still what the next message goes at.
+  opening = !plan
   untold()
   await update($, mode, () => m)
   await update($, wanted, () => w)
@@ -263,14 +268,36 @@ function untold() {
  */
 function moveOn($: EngineInterface) {
   handSet = null
+  opening = false
   untold()
   $.ui.status(undefined)
 }
 /**
+ * The status line of a conversation a /clear began, before its first message: the effort the person set by hand for that
+ * message, shadow mode, the model they asked for (each goes over the /clear), or why the pilot stands aside; else none.
+ * Was: the effort of the conversation that ended stayed on it until the first message.
+ */
+async function opened($: EngineInterface): Promise<string | undefined> {
+  const m = await read($, mode)
+  if (m === 'off') return undefined
+  const name = await modelOf($)
+  const why = aside(name)
+  if (why) return `effort: your own · ${asideText(name, why)}`
+  if (!managed(name)) return undefined
+  const alt = await altModel($, name)
+  const l = handSet
+  if (l || (alt && !managed(alt))) {
+    return statusOf($, { phase: 'chat', hard: false, effort: l ?? config.talk, ...(l ? { asked: l } : {}), why: '' })
+  }
+  if (m === 'shadow') return 'effort (shadow)'
+  return alt ? `on ${shortModel(alt)}, as you asked` : undefined
+}
+/**
  * Publish for other plugins what the next main-loop request goes at and on: the effort, or null when the person's own
- * setting stands; the model, or null when it goes on the session's own.
+ * setting stands; the model, or null when it goes on the session's own. The status line a /clear left follows it.
  */
 async function publish($: EngineInterface) {
+  if (opening) $.ui.status(await opened($))
   const name = await read($, model)
   await shown($, await aim($, name, true), await altOf($, name), true)
 }
@@ -325,6 +352,7 @@ async function setPlan($: EngineInterface, isPlan: boolean, prompt = '') {
  */
 async function begin($: EngineInterface, text: string, kind: string, handBack = false, pre: Early | null = null, left = false) {
   planBegun = null
+  opening = false
   const notice = NOTICE.has(kind)
   await update($, blind, () => false)
   await credential($)
@@ -1344,7 +1372,12 @@ export const register: Register = (on, options) => {
     // A conversation cleared before anything ran in it still holds the choice carried into it.
     await resume($)
     if (e.reason === 'resume') left = e.sessionId
-    if (e.reason === 'clear') cleared = { from: e.sessionId, mode: await read($, mode), wanted: await read($, wanted) }
+    if (e.reason === 'clear') {
+      const t = await taskNow($)
+      // An effort or a test stage named for the planning ends with it; an effort set by hand does not.
+      const plan = (await read($, planMode)) && (!t?.asked || handSet !== null) && !testTag(t)
+      cleared = { from: e.sessionId, mode: await read($, mode), wanted: await read($, wanted), plan }
+    }
     return next(e)
   }).catch(($, e, next) => next(e))
 
