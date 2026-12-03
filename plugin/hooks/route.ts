@@ -720,7 +720,7 @@ const kTok = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(n
  * A main-loop turn (the person's or a notification's) is answered only by the very next main-loop turn of its session,
  * and only when that one is the person's: a notification's turn in between means the person answered none of them,
  * so a complaint made later is not taken for theirs. A subagent's run is judged by the person's next prompt in the
- * session. A record with no model time (gen) carries no faulted flag either: for it, the prompt being a fix stands in.
+ * session.
  * A rough sign of quality: the person does not always say so, and says so of work that was never the turn's.
  */
 export function short(records: readonly TurnRecord[]) {
@@ -733,7 +733,7 @@ export function short(records: readonly TurnRecord[]) {
     list.forEach((r, i) => {
       const later = list.slice(i + 1)
       const judge = r.who === 'agent' ? later.find(person) : later.find(x => x.who !== 'agent')
-      const said = judge && person(judge) ? (judge.faulted ?? (judge.gen === undefined && judge.phase === 'fix')) : false
+      const said = judge && person(judge) ? judge.faulted === true : false
       out.set(r, r.reason === 'aborted' || said)
     })
   }

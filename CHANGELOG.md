@@ -2,6 +2,10 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.20.4] — 2026-12-03
+
+- Internal: the report's fell-short count no longer carries a fallback for records written before 1.0.0; no change in what it shows.
+
 ## [1.20.3] — 2026-12-01
 
 - `/effort-pilot off` (and `shadow`) now holds over an in-process `/resume`, and so does a model you asked for in words. Claude Code starts the conversation you open, or come back to, with none of Effort Pilot's state, and only `/clear` carried these over: after `/resume` the pilot was on again and set the effort, and your requests went back on the session's own model, though the switch line said the model "holds until Claude Code restarts". `/branch`, and a `/resume` of the conversation you are in, lost them the same way. All of these now carry them as `/clear` does, and the last thing you said wins, in whichever conversation you said it. After a `/resume` the status line can show, until your first message, what still holds (shadow mode, the model you asked for, or why the pilot stands aside), where 1.20.2 showed nothing; it never shows the effort of the conversation you left. In plan mode it may stay empty until that message. A model asked for the planning holds like any other. The model you asked for is kept, but takes effect only while the session is on a model Effort Pilot steers: if Claude Code puts the session on another one when you resume a conversation (Haiku, say), your requests go on that. A new process (`--resume`) still starts with the pilot on, on the session's own model.

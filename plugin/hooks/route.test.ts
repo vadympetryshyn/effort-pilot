@@ -614,9 +614,7 @@ describe('fell short', () => {
     const [g, n, b] = [at(1, 'agent'), at(2, 'notification'), at(3, 'person', { faulted: true })]
     expect(short([g, n, b]).get(g)).toBe(true)
   })
-  test('a record with no model time takes a fix for the complaint; an aborted turn fell short', () => {
-    const [a, b] = [at(1, 'person'), at(2, 'person', { gen: undefined, phase: 'fix' })]
-    expect(short([a, b]).get(a)).toBe(true)
+  test('an aborted turn fell short', () => {
     const [c, d] = [at(1, 'person', { reason: 'aborted' }), at(2, 'notification')]
     expect(short([c, d]).get(c)).toBe(true)
   })
