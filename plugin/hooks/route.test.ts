@@ -620,6 +620,18 @@ describe('fell short', () => {
   })
 })
 
+describe('a call for care mid-turn that names no level', () => {
+  const line = 'A call to be thorough or careful with that work that names no level ("think it all through", "consider everything") is not asked: none.'
+  test('the classifier is told it is not asked only when the message comes mid-turn', () => {
+    const work: Task = task('implement', 'high')
+    expect(prompt('check every caller as you go', work, route('implement', 'high'), '', false, true)).toContain(line)
+    expect(prompt('check every caller as you go', work, route('implement', 'high'), '')).not.toContain(line)
+  })
+  test('the system prompt carries no such line', () => {
+    expect(SYSTEM).not.toContain('thorough or careful')
+  })
+})
+
 describe('Claude Code\'s ultrathink keyword turned off', () => {
   test('the classifier is told so only when CLAUDE_CODE_DISABLE_ULTRATHINK is set', () => {
     expect(prompt('ultrathink: why does it fail?', null, null, '', false, false, true)).toContain(NO_ULTRATHINK_LINE)

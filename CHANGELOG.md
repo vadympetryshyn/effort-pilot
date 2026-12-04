@@ -2,6 +2,10 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.20.5] — 2026-12-04
+
+- A request mid-turn to think it all through, with no level named, no longer puts the turn on max: the work goes on at its own effort. Naming a level ("do it on high") still sets it.
+
 ## [1.20.4] — 2026-12-03
 
 - Internal: the report's fell-short count no longer carries a fallback for records written before 1.0.0; no change in what it shows.
