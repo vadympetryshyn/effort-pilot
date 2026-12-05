@@ -484,7 +484,7 @@ describe('turn records', () => {
 
 describe('perMessage', () => {
   test('the newer models on a first-party login take effort per message', () => {
-    for (const m of ['claude-opus-5', 'claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-fable-5-1', 'claude-fable-5-1-20260301', 'claude-fable-5-1[1m]', 'claude-sonnet-5-5', 'claude-haiku-5-5']) {
+    for (const m of ['claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-fable-5-1', 'claude-fable-5-1-20260301', 'claude-fable-5-1[1m]', 'claude-sonnet-5-5', 'claude-haiku-5-5']) {
       expect(perMessage(m, true)).toBe(true)
     }
   })
@@ -493,12 +493,21 @@ describe('perMessage', () => {
       expect(wholeRequest(m, true)).toBe('model')
     }
   })
+  test('Opus 5 and Sonnet 5 take it per request, 5.5 per message', () => {
+    for (const m of ['claude-opus-5', 'claude-opus-5-20260101', 'claude-opus-5[1m]', 'claude-opus-5-20260101[1m]', 'claude-sonnet-5', 'claude-sonnet-5-20260101', 'claude-haiku-5', 'us.anthropic.claude-opus-5-v1:0']) {
+      expect(wholeRequest(m, true)).toBe('model')
+    }
+    for (const m of ['claude-opus-5-5', 'claude-opus-5-5-20260601', 'claude-opus-5-5[1m]', 'claude-sonnet-5-5', 'claude-sonnet-5-5-20260601', 'claude-haiku-5-5']) {
+      expect(wholeRequest(m, true)).toBe(null)
+    }
+  })
   test('Fable 5 takes it per request, Fable 5.1 per message', () => {
     expect(wholeRequest('claude-fable-5', true)).toBe('model')
     expect(wholeRequest('claude-fable-5-20260101', true)).toBe('model')
     expect(wholeRequest('claude-fable-5[1m]', true)).toBe('model')
     expect(wholeRequest('claude-fable-5-1', true)).toBe(null)
     expect(wholeRequest('claude-fable-5-1-20260301', true)).toBe(null)
+    expect(wholeRequest('claude-fable-5-2', true)).toBe(null)
   })
   test('a provider id names the model the same way', () => {
     expect(wholeRequest('us.anthropic.claude-opus-4-1-20250805-v1:0', false)).toBe('model')
@@ -515,6 +524,8 @@ describe('perMessage', () => {
   test('an alias or a model not known here counts as per message', () => {
     expect(perMessage('opus', true)).toBe(true)
     expect(perMessage('claude-opus-6', true)).toBe(true)
+    expect(perMessage('claude-opus-5-7', true)).toBe(true)
+    expect(perMessage('claude-mythos-5', true)).toBe(true)
     expect(perMessage('', true)).toBe(true)
   })
 })

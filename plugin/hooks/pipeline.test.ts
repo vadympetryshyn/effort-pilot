@@ -274,8 +274,8 @@ describe('a subagent on the test model', () => {
   test('goes at the test effort when the call names none, on a model the pilot does not manage, and shows it', async ($, on) => {
     const seen = engine(on, { 'Add slugify': BUILD_TESTED })
     await turn($, 'Add slugify, then test it on haiku at low')
-    await spawn($, { model: 'haiku', on: 'claude-haiku-5' })
-    expect(seen.agents).toEqual([{ model: 'claude-haiku-5', effort: 'low' }])
+    await spawn($, { model: 'haiku', on: 'claude-haiku-5-5' })
+    expect(seen.agents).toEqual([{ model: 'claude-haiku-5-5', effort: 'low' }])
     expect(seen.spawned).toEqual(['check slugify · effort low'])
   })
   test('a call that names an effort keeps it', async ($, on) => {
@@ -287,8 +287,8 @@ describe('a subagent on the test model', () => {
   test('a subagent on another model is not the test stage', async ($, on) => {
     const seen = engine(on, { 'Add slugify': BUILD_TESTED })
     await turn($, 'Add slugify, then test it on haiku at low')
-    await spawn($, { model: 'sonnet', on: 'claude-sonnet-5' })
-    expect(seen.agents).toEqual([{ model: 'claude-sonnet-5', effort: 'high' }])
+    await spawn($, { model: 'sonnet', on: 'claude-sonnet-5-5' })
+    expect(seen.agents).toEqual([{ model: 'claude-sonnet-5-5', effort: 'high' }])
   })
   test('on a managed test model the test effort wins over the pilot\'s pick', async ($, on) => {
     const seen = engine(on, { 'Add slugify': reply({ phase: 'implement', testModel: 'fable', test: 'xhigh' }) })
@@ -296,17 +296,23 @@ describe('a subagent on the test model', () => {
     await spawn($, { model: 'fable', on: 'claude-fable-5-2' })
     expect(seen.agents).toEqual([{ model: 'claude-fable-5-2', effort: 'xhigh' }])
   })
+  test('on a model that takes effort per request the call keeps its own effort', async ($, on) => {
+    const seen = engine(on, { 'Add slugify': BUILD_TESTED })
+    await turn($, 'Add slugify, then test it on haiku at low')
+    await spawn($, { model: 'haiku', on: 'claude-haiku-5' })
+    expect(seen.agents).toEqual([{ model: 'claude-haiku-5', effort: 'high' }])
+  })
   test('a model that takes no effort gets none', async ($, on) => {
     const seen = engine(on, { 'Add slugify': BUILD_TESTED })
     await turn($, 'Add slugify, then test it on haiku at low')
-    await spawn($, { model: 'haiku', on: 'claude-haiku-5', stepEffort: null })
-    expect(seen.agents).toEqual([{ model: 'claude-haiku-5', effort: undefined }])
+    await spawn($, { model: 'haiku', on: 'claude-haiku-5-5', stepEffort: null })
+    expect(seen.agents).toEqual([{ model: 'claude-haiku-5-5', effort: undefined }])
   })
   test('while the work is still a plan, a subagent on that model is left alone', async ($, on) => {
     const seen = engine(on, { 'Plan on fable': THREE })
     await turn($, 'Plan on fable at high, build on opus at medium, test on haiku at low: add slugify')
-    await spawn($, { model: 'haiku', on: 'claude-haiku-5' })
-    expect(seen.agents).toEqual([{ model: 'claude-haiku-5', effort: 'high' }])
+    await spawn($, { model: 'haiku', on: 'claude-haiku-5-5' })
+    expect(seen.agents).toEqual([{ model: 'claude-haiku-5-5', effort: 'high' }])
   })
 })
 
@@ -353,7 +359,7 @@ test('headless: a three-stage pipeline runs the same in a run with no one at the
   expect(seen.sent).toEqual(['high', 'medium'])
   expect(seen.context.at(-1)).toBe(FULL)
   const id = await turn($, 'go on', 'default', 'sdk')
-  await spawn($, { model: 'haiku', on: 'claude-haiku-5' })
+  await spawn($, { model: 'haiku', on: 'claude-haiku-5-5' })
   await complete($, id)
-  expect(seen.agents).toEqual([{ model: 'claude-haiku-5', effort: 'low' }])
+  expect(seen.agents).toEqual([{ model: 'claude-haiku-5-5', effort: 'low' }])
 })

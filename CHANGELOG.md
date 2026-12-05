@@ -2,6 +2,10 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.20.6] — 2026-12-05
+
+- On Opus 5 (and Sonnet 5 or Haiku 5, where you list them in `models`), effort is one setting of the whole request, not of each message: Effort Pilot now stands aside there from the first request and leaves your own effort alone, instead of standing aside only after its first switch had rewritten the conversation's prompt cache. Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1 and later take effort per message, and the pilot steers them as before.
+
 ## [1.20.5] — 2026-12-04
 
 - A request mid-turn to think it all through, with no level named, no longer puts the turn on max: the work goes on at its own effort. Naming a level ("do it on high") still sets it.

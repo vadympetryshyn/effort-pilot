@@ -52,7 +52,8 @@ export function managed(model: string | null | undefined, config: Config = DEFAU
 /**
  * Why a model's effort is one setting of the whole request, so that changing it rewrites the conversation's prompt
  * cache; null where the effort goes per message and a change costs no cache.
- * - model: Claude 4.x and older, and Fable 5 (not 5.1 or later);
+ * - model: Claude 4.x and older, and of the 5 generation Opus 5, Sonnet 5, Haiku 5 and Fable 5 (per message from Opus,
+ *   Sonnet and Haiku 5.5 and Fable 5.1 on, as Claude Code's model catalog gives them per-turn effort);
  * - provider: no first-party Anthropic credential (Bedrock, Vertex, Foundry, a gateway);
  * - number: the effort is a number, which goes out with every request;
  * - usage: a switch was seen to rewrite the cache (cacheRewritten), on a model not known here.
@@ -68,6 +69,8 @@ export function versionOf(model: string | null | undefined) {
   const v = /(?:^|[^a-z])(opus|sonnet|haiku|fable)[-\s](\d+)(?:[-.](\d{1,2}))?(?![0-9])/.exec((model ?? '').toLowerCase())
   return v ? { family: v[1]!, major: Number(v[2]), minor: v[3] === undefined ? undefined : Number(v[3]) } : null
 }
+/** Per family, the first minor version of the 5 generation that takes effort per message. */
+const PER_MESSAGE_FROM: Record<string, number> = { opus: 5, sonnet: 5, haiku: 5, fable: 1 }
 export function wholeRequest(model: string | null | undefined, firstParty: boolean, effort?: string | number): Aside | null {
   const m = (model ?? '').toLowerCase()
   if (m) {
@@ -77,7 +80,8 @@ export function wholeRequest(model: string | null | undefined, firstParty: boole
     const v = versionOf(m)
     if (v) {
       if (v.major < 5) return 'model'
-      if (v.family === 'fable' && v.major === 5 && v.minor === undefined) return 'model'
+      const from = PER_MESSAGE_FROM[v.family]
+      if (v.major === 5 && from !== undefined && (v.minor ?? 0) < from) return 'model'
     }
   }
   if (!firstParty) return 'provider'
