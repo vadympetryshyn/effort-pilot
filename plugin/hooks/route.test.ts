@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 
 import type { Route, Spend, Task, TurnRecord } from '../types'
-import { afterPlan, agreed, briefPrompt, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, short, SYSTEM, wholeRequest } from './route'
+import { afterPlan, agreed, briefPrompt, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest } from './route'
 import type { Step } from './route'
 
 const route = (phase: Route['phase'], effort: Route['effort'], extra: Partial<Route> = {}): Route => ({ phase, hard: false, effort, why: 'w', ...extra })
@@ -705,6 +705,16 @@ describe('the classifier text for a subagent\'s brief', () => {
     expect(text).toContain('hard is the work itself, never its routine steps')
     expect(text).toContain('An Explore subagent searches and reports: chat unless the brief asks it for a verdict.')
     expect(text).toContain('a comparison of what exists')
+  })
+
+  test('a brief that starts a headless session says its sends to people stay hard, and only there', () => {
+    const brief = 'Run the daily outreach pass: answer replies, then send a few emails within the caps.'
+    const session = briefPrompt('lab:outreach', '', brief, null, false, true)
+    expect(session).toContain(SESSION_LINE)
+    expect(SESSION_LINE).toContain('even as its routine daily pass within its caps')
+    expect(session.indexOf(SESSION_LINE)).toBeLessThan(session.indexOf(brief))
+    expect(briefPrompt('lab:outreach', '', brief, null)).not.toContain(SESSION_LINE)
+    expect(briefPrompt('Explore', 'map the code', brief, null)).not.toContain(SESSION_LINE)
   })
   test('it reads a brief up to 12000 characters', () => {
     const pad = (n: number) => 'x'.repeat(n)

@@ -456,7 +456,7 @@ async function briefed($: EngineInterface, text: string) {
   const type = sessionAgent()
   if (!type || (await taskNow($)) !== null || (await read($, route)) !== null) return false
   if (recentOf(await $.session.messages().catch(() => []), text)) return false
-  const { route: read0 } = await ask($, briefPrompt(type, '', text, null, await noUltrathink($)), true).catch(() => ({ route: null }))
+  const { route: read0 } = await ask($, briefPrompt(type, '', text, null, await noUltrathink($), true), true).catch(() => ({ route: null }))
   // A brief is the launcher's text, not the person's: a level it seems to name is no ask.
   const pick = read0 && fromBrief(read0, config)
   turnPick = pick

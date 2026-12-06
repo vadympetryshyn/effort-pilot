@@ -123,7 +123,7 @@ To steer some anyway, list them in `agents`, comma-separated, by exact name: `re
 
 What you give up: the effort the author declared is overridden for the agents you list. With **measure** on, a share of their runs (`controlShare`) is still left at their own effort, so the report can show what listing them saved and whether those runs fell short more often.
 
-**Headless agent sessions.** A launcher, a script or an Agent SDK host that runs `claude -p --agent <type>` with `headless` on gets the same: the session's first prompt is read as that agent's brief (never below the build effort), later prompts and notifications as usual. Claude Code tells the plugin which agent the session runs as; `sessionAgent` sets it where it does not. Without `headless`, nothing changes.
+**Headless agent sessions.** A launcher, a script or an Agent SDK host that runs `claude -p --agent <type>` with `headless` on gets the same: the session's first prompt is read as that agent's brief (never below the build effort), with one line more than a subagent's: what such a session does to the world it does alone, so emails or messages it sends, public posts and spending count as hard work even as its routine daily pass. Later prompts and notifications go as usual. Claude Code tells the plugin which agent the session runs as; `sessionAgent` sets it where it does not. Without `headless`, nothing changes.
 
 ```sh
 claude -p --agent reviewer --plugin-dir <path to effort-pilot/plugin> \
