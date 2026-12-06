@@ -4,7 +4,7 @@ All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.
 
 ## [1.20.7] — 2026-12-06
 
-- A headless session run as an agent (`claude -p --agent <type>`, or `sessionAgent`) whose brief has it send emails or messages to people, post publicly or spend money now gets the hard-work effort (`high` by default) for that, even when the brief calls it a routine daily pass within its caps. Such a session acts on its own, with no one reading along, yet a scheduled outreach pass read as routine work and ran at `medium` on about a quarter of its runs. The session's brief now carries one line about this; a subagent's brief, a message and a notification are read exactly as before.
+- A headless session run as an agent (`claude -p --agent <type>`, or `sessionAgent`) whose brief has it send emails or messages to people, post publicly or spend money now goes at `high` by default (read as analysis or as hard work), even when the brief calls it a routine daily pass within its caps. Such a session acts on its own, with no one reading along, yet a scheduled outreach pass read as routine work and ran at `medium` on about a quarter of its runs. The session's brief now carries one line about this; a subagent's brief, a message and a notification are read exactly as before.
 
 ## [1.20.6] — 2026-12-05
 
