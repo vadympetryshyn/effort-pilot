@@ -42,6 +42,13 @@ describe('the build of an approved plan', () => {
     expect(prompt('Push it.', null, null, '')).not.toContain(PLAN_BUILD_LINE)
     expect(prompt('Background task finished.', build, null, '', true)).not.toContain(PLAN_BUILD_LINE)
   })
+  test('an analysis turn during the build drops the line, so a hard fix after it is read as hard again', () => {
+    const analysis = carry(build, route('analyze', 'high', { continues: true }), 'Think carefully whether the retry loop can double-charge.').task
+    expect(analysis.phase).toBe('analyze')
+    expect(prompt('OK, do it: move the validation into its own module and handle partial failures.', analysis, null, '')).not.toContain(PLAN_BUILD_LINE)
+    const fix = carry(analysis, route('implement', 'high', { hard: true, continues: true }), 'OK, do it.')
+    expect(fix.route.effort).toBe('high')
+  })
 })
 
 describe('carry', () => {
