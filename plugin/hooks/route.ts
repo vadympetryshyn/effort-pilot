@@ -194,6 +194,13 @@ const NOTICE_LINE = 'This message is not from the person: it is an automatic not
 
 const MID_LINE = 'The person typed this message while the agent was still working on the work under way; it reaches the agent in the middle of that work. continues: true when it is about that work in any way (a question about it, a correction, a detail, a narrowing, an extra requirement for it, a reply to the agent). false only when it hands the agent a different task or asks about another subject. A call to be thorough or careful with that work that names no level ("think it all through", "consider everything") is not asked: none.'
 
+/**
+ * The work under way builds a plan the person approved: there the build effort holds (carry), and hard marks only an
+ * order that cannot be taken back, which goes at the hard-build effort for its own turn. Its own line, given only inside
+ * such a build: in SYSTEM it would move every read.
+ */
+export const PLAN_BUILD_LINE = 'The work under way carries out a plan the person approved: the plan already did the hard thinking. In it, hard is true only when this message orders something that cannot be taken back: a push, a merge, a deploy or release, a delete, a change to production data, or spending money. A requirement or change added to the build, however many files it touches, is hard false.'
+
 /** asked and build are the agent's own levels: one set for another AI tool or agent is that tool's setting. */
 const OTHER_TOOL_LINE = 'A level set for another AI tool, model or agent to work at (Codex, GPT, Gemini, a subagent, a scheduled job: "let Codex write the articles with GPT on high effort") is that tool\'s setting: neither asked nor build.'
 
@@ -220,6 +227,7 @@ export function prompt(text: string, task: Task | null, previous: Route | null, 
     lastAnswer ? `The agent's last answer ended:\n"""\n${lastAnswer.slice(-1200)}\n"""` : '',
     notice ? NOTICE_LINE : '',
     midTurn ? MID_LINE : '',
+    !notice && task?.fromPlan ? PLAN_BUILD_LINE : '',
     noUltrathink ? NO_ULTRATHINK_LINE : '',
     `The ${notice ? 'notification' : "person's new message"}:\n"""\n${text.slice(0, 4000)}\n"""`,
     'Do not answer the message: classify it. Reply with the JSON object only.',
@@ -441,7 +449,16 @@ export function carry(task: Task | null, pick: Route, text: string, config: Conf
   // The build of a plan (approved, or built after one): a continuing build step keeps its effort, never the hard-build
   // one, as afterPlan sets it: the hard thinking went into the plan. A requirement added to it reads as a hard build
   // now and then, and raised the build, and every later turn of it, to the hard effort.
-  if (task.fromPlan && BUILD.includes(task.phase) && BUILD.includes(pick.phase)) return keep(`building the plan: keeps ${task.effort}`)
+  // An order that cannot be taken back (a push, a deploy, a delete: hard, as PLAN_BUILD_LINE reads it there) goes at the
+  // hard-build effort for its own turn, and the build stays where it was.
+  // Was: 1.18.1 (90618e0) kept the build effort for every continuing step, such an order too: "deploy it all now" at
+  // the end of a planned build went out at medium, against the README's push/merge/deploy row.
+  if (task.fromPlan && BUILD.includes(task.phase) && BUILD.includes(pick.phase)) {
+    if (!pick.hard) return keep(`building the plan: keeps ${task.effort}`)
+    const effort = effortFor(pick.phase, true, false, config)
+    if (RANK[effort] <= RANK[task.effort]) return keep(`building the plan: keeps ${task.effort}`)
+    return { route: { ...pick, effort, why: `${pick.why} (can't be taken back: ${effort} for this turn)` }, task }
+  }
   if (RANK[pick.effort] < RANK[task.effort]) return keep(`follow-up to ${task.phase}: keeps ${task.effort}`)
   return { route: pick, task: { ...task, phase: pick.phase, hard: pick.hard, effort: pick.effort } }
 }

@@ -4,7 +4,7 @@ import { test } from './testkit'
 import type { Engine } from 'claude-code/testing'
 
 import type { Task } from '../types'
-import { carry, parse, recentOf, taskOf, taskText } from './route'
+import { carry, parse, PLAN_BUILD_LINE, recentOf, taskOf, taskText } from './route'
 
 // The work under way lasts with the conversation: a resumed session (a new process) gets it back from the transcript,
 // so an effort asked for, or a plan's build, holds on. It comes from a file, so it is checked; where none came back,
@@ -98,10 +98,11 @@ describe('a resumed session', () => {
     expect(seen.prompts[0]).toContain('Next comes its test.')
   })
 
-  test('keeps the build of a plan at the build effort, though a step of it reads as hard', async ($, on) => {
+  test('keeps the build of a plan: its step is read as one and stays at the build effort', async ($, on) => {
     const build: Task = { phase: 'implement', hard: false, effort: 'medium', text: 'Plan: add the export.', fromPlan: true }
-    const { seen } = await host($, on, [reply({ phase: 'implement', hard: true, continues: true })], shaped(build))
+    const { seen } = await host($, on, [reply({ phase: 'implement', continues: true })], shaped(build))
     await turn($, FOLLOW)
+    expect(seen.prompts[0]).toContain(PLAN_BUILD_LINE)
     expect(seen.sent).toEqual(['medium'])
   })
 

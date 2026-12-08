@@ -1,6 +1,7 @@
 import type { On } from 'claude-code'
 import { expect } from 'claude-code/testing'
 import { test } from './testkit'
+import { PLAN_BUILD_LINE } from './route'
 import type { Engine } from 'claude-code/testing'
 
 // Claude Code takes a new effort only on a request with new input: a step whose only new input is tool results keeps
@@ -121,7 +122,7 @@ test('after an approved plan, a remark or a side question keeps the build effort
   expect(seen.status.at(-1)).toBe('effort: low trivial')
 })
 
-test('after an approved plan, a remark read as a hard build step keeps the build effort, and so does the question after it', async ($, on) => {
+test('after an approved plan, a remark added to the build keeps the build effort, and so does the question after it', async ($, on) => {
   const read = (phase: string, hard: boolean) => JSON.stringify({ phase, hard, continues: true, asked: 'none', build: 'none', faulted: false, why: `reads as ${phase}` })
   let reply = PLAN
   const seen = engine(on, () => reply)
@@ -136,11 +137,36 @@ test('after an approved plan, a remark read as a hard build step keeps the build
     for await (const _ of $.turn.step({ turnId, index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 3 })) { /* drain */ }
     await $.turn.complete({ turnId, answer: 'done', durationMs: 5, isAborted: false, reason: 'answer' } as never)
   }
-  reply = read('implement', true)
+  reply = read('implement', false)
   await said('By the way, we did not discuss it: the project uses our standard stack, with everything in the database.', 't2')
   reply = read('chat', false)
   await said('And which port does the old service run on?', 't3')
   expect(seen.sent).toEqual(['high', 'medium', 'medium', 'medium'])
+})
+
+test('during an approved plan\'s build, an order that cannot be taken back goes at the hard-build effort for its own turn only', async ($, on) => {
+  const read = (phase: string, hard: boolean) => JSON.stringify({ phase, hard, continues: true, asked: 'none', build: 'none', faulted: false, why: `reads as ${phase}` })
+  const prompts: string[] = []
+  let reply = PLAN
+  const seen = engine(on, p => { prompts.push(p); return reply })
+  await planning($)
+  await exit($)
+  await step($, 1)
+  await complete($)
+  const said = async (text: string, turnId: string) => {
+    await $.prompt.submit({ text, origin: { kind: 'composer' } } as never)
+    await $.classic.UserPromptSubmit({ prompt: text, permission_mode: 'default' } as never)
+    await $.turn.start({ text, turnId })
+    for await (const _ of $.turn.step({ turnId, index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 3 })) { /* drain */ }
+    await $.turn.complete({ turnId, answer: 'done', durationMs: 5, isAborted: false, reason: 'answer' } as never)
+  }
+  reply = read('implement', true)
+  await said('Commit everything and deploy it to production.', 't2')
+  // The build stays the work under way, at its own effort.
+  reply = read('implement', false)
+  await said('Also show the export date in the file name.', 't3')
+  expect(prompts.at(-1)).toContain(PLAN_BUILD_LINE)
+  expect(seen.sent).toEqual(['high', 'medium', 'high', 'medium'])
 })
 
 test('plan mode started with a prompt begins the plan with it: a message typed while planning is read against the plan, not the work before it', async ($, on) => {

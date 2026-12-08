@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 
 import type { Route, Spend, Task, TurnRecord } from '../types'
-import { afterPlan, agreed, briefPrompt, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest } from './route'
+import { afterPlan, agreed, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest } from './route'
 import type { Step } from './route'
 
 const route = (phase: Route['phase'], effort: Route['effort'], extra: Partial<Route> = {}): Route => ({ phase, hard: false, effort, why: 'w', ...extra })
@@ -16,6 +16,31 @@ describe('effortFor', () => {
     expect(effortFor('fix', true)).toBe('high')
     expect(effortFor('chat', false)).toBe('low')
     expect(effortFor('trivial', false, true)).toBe('high')
+  })
+})
+
+describe('the build of an approved plan', () => {
+  const build: Task = { phase: 'implement', hard: false, effort: 'medium', text: 'Plan: add the export.', fromPlan: true }
+  test('an order that cannot be taken back (read as hard) goes at the hard-build effort for its turn; the build stays', () => {
+    const r = carry(build, route('implement', 'high', { hard: true, continues: true }), 'Commit it all and deploy to production.')
+    expect(r.route.effort).toBe('high')
+    expect(r.task).toEqual(build)
+  })
+  test('a step added to it keeps the build effort', () => {
+    const r = carry(build, route('implement', 'medium', { continues: true }), 'Also add a header row.')
+    expect(r.route.effort).toBe('medium')
+    expect(r.task).toEqual(build)
+  })
+  test('a hard-build effort set to the build effort or lower changes nothing', () => {
+    const r = carry(build, route('implement', 'medium', { hard: true, continues: true }), 'Push it.', { ...DEFAULTS, hardBuild: 'medium' })
+    expect(r.route.kept).toBe(true)
+    expect(r.route.effort).toBe('medium')
+  })
+  test('only its prompts carry the plan-build line, and a notification\'s never', () => {
+    expect(prompt('Push it.', build, null, '')).toContain(PLAN_BUILD_LINE)
+    expect(prompt('Push it.', { ...build, fromPlan: undefined }, null, '')).not.toContain(PLAN_BUILD_LINE)
+    expect(prompt('Push it.', null, null, '')).not.toContain(PLAN_BUILD_LINE)
+    expect(prompt('Background task finished.', build, null, '', true)).not.toContain(PLAN_BUILD_LINE)
   })
 })
 
@@ -40,15 +65,20 @@ describe('carry', () => {
     }
     expect(carry(task('fix', 'high'), route('chat', 'low', { continues: false }), 'what is a mutex, by the way?').route.effort).toBe('high')
   })
-  test('the build of a plan keeps its effort on a continuing hard build step; a build without a plan rises to it', () => {
+  test('the build of a plan keeps its effort on a continuing step; only an order that cannot be taken back rises, for its turn; a build without a plan rises to a hard step', () => {
     const built = afterPlan('Move the account services into their own project.')
-    const hard = route('implement', 'high', { hard: true, continues: true })
-    const r = carry(built.task, hard, 'by the way, the project uses our standard stack')
+    // Inside a plan's build, hard marks only an order that cannot be taken back (PLAN_BUILD_LINE).
+    const step = route('implement', 'medium', { continues: true })
+    const r = carry(built.task, step, 'by the way, the project uses our standard stack')
     expect(r.route).toEqual(expect.objectContaining({ phase: 'implement', effort: 'medium', hard: false, kept: true }))
     expect(r.task).toEqual(expect.objectContaining({ effort: 'medium', fromPlan: true }))
-    expect(carry(r.task, route('fix', 'high', { hard: true, continues: true }), 'and the migration must keep the old rows').route.effort).toBe('medium')
+    const order = route('implement', 'high', { hard: true, continues: true })
+    expect(carry(r.task, order, 'push it and deploy').route.effort).toBe('high')
+    expect(carry(r.task, order, 'push it and deploy').task).toEqual(r.task)
     const fromChat = carry(task('plan', 'high'), route('implement', 'medium', { continues: true }), 'looks good, build it')
-    expect(carry(fromChat.task, hard, 'and put it behind a flag').route.effort).toBe('medium')
+    expect(carry(fromChat.task, step, 'and put it behind a flag').route.effort).toBe('medium')
+    expect(carry(fromChat.task, order, 'merge it into main').route.effort).toBe('high')
+    const hard = route('implement', 'high', { hard: true, continues: true })
     expect(carry(task('implement', 'medium'), hard, 'and put it behind a flag').route.effort).toBe('high')
     expect(carry(built.task, route('implement', 'high', { hard: true, continues: false }), 'Deploy the billing service.').task.fromPlan).toBe(undefined)
   })

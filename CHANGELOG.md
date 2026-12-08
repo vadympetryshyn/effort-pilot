@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.20.8] — 2026-12-08
+
+- During the build of an approved plan, an order that can't be taken back now goes at `high` (your hard-build effort) for its own turn, as the README promises for a push, a merge or a deploy. Say a plan was approved and built at `medium`, and you then wrote "commit everything and deploy it to production": the classifier read it as hard, but the rule that keeps a plan's build at the build effort kept that turn at `medium` too. Now such an order (a push, a merge, a deploy or release, a delete, a change to production data, spending money) gets the hard-build effort for that turn, and the build goes on at `medium` after it. So that a requirement added to the build ("also show the date in the file name") keeps the build effort, the classifier is told, only while a plan's build is under way, that hard there means an order that can't be taken back; every other message is read exactly as before.
+- The install steps no longer need `/reload-plugins` on Claude Code 2.1.339 or later, which loads a newly installed plugin into an open session on its own. Tested on Claude Code 2.1.339.
+
 ## [1.20.7] — 2026-12-06
 
 - A headless session run as an agent (`claude -p --agent <type>`, or `sessionAgent`) whose brief has it send emails or messages to people, post publicly or spend money now goes at `high` by default (read as analysis or as hard work), even when the brief calls it a routine daily pass within its caps. Such a session acts on its own, with no one reading along, yet a scheduled outreach pass read as routine work and ran at `medium` on about a quarter of its runs. The session's brief now carries one line about this; a subagent's brief, a message and a notification are read exactly as before.
