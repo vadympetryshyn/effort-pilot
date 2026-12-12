@@ -46,7 +46,7 @@ claude plugin install effort-pilot --marketplace vadympetryshyn/effort-pilot
 It is on as soon as it loads: from your next message, the line above the prompt shows `⏵ effort` with the effort it
 picked and why. Nothing to configure — every setting has a default (the terminal install still says its options are
 "not yet set": Claude Code counts any option you have not saved yourself, and the defaults apply). Works on Opus and Fable (Sonnet and Haiku are left to you). Needs a recent
-Claude Code (tested on 2.1.345; keeping the work under way across a resume needs 2.1.333).
+Claude Code (tested on 2.1.346; keeping the work under way across a resume needs 2.1.333).
 
 **Where it stands aside.** On the newer models (Opus 5.5, Fable 5.1 and later) with an Anthropic login, effort is set
 per message, and a switch costs no prompt cache. Elsewhere effort is one setting of the whole request, and every switch
@@ -66,7 +66,7 @@ Before each turn a small, fast model (Haiku, ≈ $0.0004 a turn) reads your mess
 | You… | Phase | Effort |
 |---|---|---|
 | ask for a plan, or use plan mode | plan | `high` |
-| ask a hard question, investigate a bug | analyze | `high` |
+| ask a hard question, investigate a bug, ask what happened at a link or in a screenshot | analyze | `high` |
 | ask to build or fix something | implement / fix | `medium` (`high` when hard) |
 | approve a plan | implement | `medium` — the thinking went into the plan |
 | ask to commit, run a command or the tests | implement | `medium` |

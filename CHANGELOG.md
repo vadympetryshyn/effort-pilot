@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.20.9] — 2026-12-12
+
+- A question about a link or a screenshot that the agent has to open and look into ("take a look at how this run came out", "why did this email go out twice?") now goes at `high`, as analysis. It often read as a quick question and ran at `low`, though answering it took a dozen steps of digging. A message with a link or an image in it now carries one line about this to the classifier; a question about a word or a label on it stays `low`, an order to change what it shows is read as building or fixing, and every other message, notifications and subagent briefs too, is read exactly as before.
+- Tested on Claude Code 2.1.346.
+
 ## [1.20.8] — 2026-12-08
 
 - During the build of an approved plan, an order that can't be taken back now goes at `high` (your hard-build effort) for its own turn, as the README promises for a push, a merge or a deploy. Say a plan was approved and built at `medium`, and you then wrote "commit everything and deploy it to production": the classifier read it as hard, but the rule that keeps a plan's build at the build effort kept that turn at `medium` too. Now such an order (a push, a merge, a deploy or release, a delete, a change to production data, spending money) gets the hard-build effort for that turn only. So that a requirement added to the build ("also show the date in the file name") keeps the build effort, the classifier is told, only while a plan's build step is under way, that hard there means an order that can't be taken back; every other message, an analysis turn during the build too, is read exactly as before.

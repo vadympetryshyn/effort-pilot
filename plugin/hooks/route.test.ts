@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 
 import type { Route, Spend, Task, TurnRecord } from '../types'
-import { afterPlan, agreed, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest } from './route'
+import { afterPlan, agreed, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, LOOK_LINE, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest } from './route'
 import type { Step } from './route'
 
 const route = (phase: Route['phase'], effort: Route['effort'], extra: Partial<Route> = {}): Route => ({ phase, hard: false, effort, why: 'w', ...extra })
@@ -665,6 +665,23 @@ describe('fell short', () => {
   test('an aborted turn fell short', () => {
     const [c, d] = [at(1, 'person', { reason: 'aborted' }), at(2, 'notification')]
     expect(short([c, d]).get(c)).toBe(true)
+  })
+})
+
+describe('a question about a link or an image', () => {
+  test('the classifier is told that opening it to find something out is analysis', () => {
+    expect(prompt('https://app.example.com/runs/42 so, how did it come out?', null, null, '')).toContain(LOOK_LINE)
+    expect(prompt('[Image #1] why did this email go out twice?', task('implement', 'medium'), null, 'Done.')).toContain(LOOK_LINE)
+    expect(prompt('[Image #2] and what happened here?', task('implement', 'medium'), route('implement', 'medium'), '', false, true)).toContain(LOOK_LINE)
+  })
+  test('a message with neither, and a notification with a link, are read as before', () => {
+    expect(prompt('how did it come out?', null, null, '')).not.toContain(LOOK_LINE)
+    expect(prompt('how did it come out?', null, null, 'See https://app.example.com/runs/42')).not.toContain(LOOK_LINE)
+    expect(prompt('Deploy finished: https://app.example.com/runs/42', null, null, '', true)).not.toContain(LOOK_LINE)
+    expect(briefPrompt('Explore', 'read a page', 'Open https://app.example.com/runs/42 and list its steps.', null)).not.toContain(LOOK_LINE)
+  })
+  test('the system prompt carries no such line', () => {
+    expect(SYSTEM).not.toContain('points at a link or an image')
   })
 })
 

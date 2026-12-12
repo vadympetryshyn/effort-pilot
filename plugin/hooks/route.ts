@@ -210,6 +210,15 @@ const OTHER_TOOL_LINE = 'A level set for another AI tool, model or agent to work
  */
 export const MODEL_LINE = 'Also add "model" and "buildModel" to the JSON: "opus", "sonnet", "haiku" or "fable" (with a version when named: "fable 5.1"), or "none". model: the model the person tells the agent to switch to and work on from now ("switch me to sonnet", "back to opus"); for a plan request, the model named for making the plan. buildModel: the model named for carrying out the plan ("plan it, then build on sonnet"). A model for a subagent, a job or another tool, in code, a setting or an API call, compared, or the subject of the change is not asked: none. Nor is text the person hands the agent to write into a file, the README, docs, a commit message, an issue or a reply, quoted or not ("in the README, replace X with: plan this on fable at high, then build on opus"). A message that quotes a sentence, asks to fix or change it, and then gives words in the same shape gives the new wording, even where those words begin with "plan" or follow "write". There model, buildModel, asked and build are none, and the phase is the edit, not a plan. When unsure, none. Also add "testModel" and "test": the model (as above) and the level ("low|medium|high|xhigh|max|none") the person names for testing or reviewing the work once it is built ("then test it on haiku at low"); none otherwise, with the same exceptions.'
 
+/**
+ * A message that points at a link or an image. Asked what happened there or how it came out, the agent has to open it
+ * and work the answer out; read as talk, such a question went at the talk effort through a dozen steps of digging. Its
+ * own line, given only with a link or an image in the message: in SYSTEM it would move every read. The wording is
+ * measured: near variants changed how a level named in passing, or a small look edit, was read.
+ */
+export const LOOK_LINE = 'The message points at a link or an image. When the person asks what happened there, why, how it came out or whether it is right, and the agent must open it and find that out, it is analyze, not chat. What a word or label on it means, or whether it is the one meant, is chat; an order to change it is implement or fix, hard as it would be without the link.'
+const LOOK = /https?:\/\/|\[Image #\d/
+
 /** Claude Code turns its `ultrathink` keyword off when CLAUDE_CODE_DISABLE_ULTRATHINK is set: the word asks for nothing then. */
 export const NO_ULTRATHINK_LINE = 'Claude Code\'s "ultrathink" keyword is turned off here: the word asks for no level.'
 /** An environment flag is on when set to anything but empty, "0" or "false". */
@@ -227,6 +236,7 @@ export function prompt(text: string, task: Task | null, previous: Route | null, 
     lastAnswer ? `The agent's last answer ended:\n"""\n${lastAnswer.slice(-1200)}\n"""` : '',
     notice ? NOTICE_LINE : '',
     midTurn ? MID_LINE : '',
+    !notice && LOOK.test(text) ? LOOK_LINE : '',
     !notice && task?.fromPlan && BUILD.includes(task.phase) ? PLAN_BUILD_LINE : '',
     noUltrathink ? NO_ULTRATHINK_LINE : '',
     `The ${notice ? 'notification' : "person's new message"}:\n"""\n${text.slice(0, 4000)}\n"""`,
