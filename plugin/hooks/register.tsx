@@ -4,7 +4,7 @@ import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 import type { AgentRun, Config, Effort, Mode, Route, Spend, Tally, Task, TurnRecord, Who } from '../types'
 import {
   afterPlan, agreed, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, EFFORTS, flagOn, forAgent, forNotice, forSkill, fromBrief, listedAgent, managed as managedBy, modelId, versionOf,
-  midTurn, noticeOf, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest,
+  midTurn, noticeOf, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest, withImage,
 } from './route'
 import type { Aside, Step } from './route'
 import { board as drawBoard, PANE, PANE_TITLE } from './board'
@@ -1508,13 +1508,14 @@ export const register: Register = (on, options) => {
       // Read now (one classification, before the message is queued): a switch it asks for goes with it, as a first
       // prompt's does. The engine carries a queued message's context with it; where it did not, the line goes with the
       // main loop's next tool result instead.
-      const line = await heard($, e.origin.kind, [...waiting, e.text].join('\n\n')).catch(err => {
+      const said = withImage(e.text, e.attachments)
+      const line = await heard($, e.origin.kind, [...waiting, said].join('\n\n')).catch(err => {
         $.ui.log(`effort-pilot: could not read the message typed mid-turn: ${String(err)}`)
         return null
       })
       freshInput = true
       queued = e.origin.kind
-      waiting.push(e.text)
+      waiting.push(said)
       if (!line) return next(e)
       const result = await next({ ...e, context: [...(e.context ?? []), line] })
       if (!result.drop && !result.context?.includes(line)) midLine = midLine ? `${midLine} ${line}` : line
@@ -1530,7 +1531,7 @@ export const register: Register = (on, options) => {
       await unrouted($)
       return result
     }
-    await begin($, e.text, e.origin.kind, !!e.isMeta)
+    await begin($, withImage(e.text, e.attachments), e.origin.kind, !!e.isMeta)
     // A model switch this prompt asked for: the model reads that it is done (else it may say it cannot switch), and the
     // person sees the line once the prompt is in. Claude Code's system prompt still names the session's own model, so
     // the line says which model this turn runs on; a later turn on another model is told so by the classic hook below.

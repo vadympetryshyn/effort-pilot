@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.20.10] — 2026-12-13
+
+- A message that is only a screenshot or a link, with no words, is now read as something for the agent to look into: it goes at `high`, as analysis, or at the build's own effort while something is being built or fixed. It often read as small talk and ran at `low`, though the agent then had to open it and find out what was wrong. Such a message now carries one line about this to the classifier in place of the one for a question about a link or an image; every message with words is read exactly as before.
+- An image sent from an app or the SDK, which hand it beside the text and not as `[Image #1]` in it as the terminal does, is now known to the classifier too: a question about it, or the image alone, is read as in the terminal.
+
 ## [1.20.9] — 2026-12-12
 
 - A question about a link or a screenshot that the agent has to open and look into ("take a look at how this run came out", "why did this email go out twice?") now goes at `high`, as analysis. It often read as a quick question and ran at `low`, though answering it took a dozen steps of digging. A message with a link or an image in it now carries one line about this to the classifier; a question about a word or a label on it stays `low`, an order to change what it shows is read as building or fixing, and every other message, notifications and subagent briefs too, is read exactly as before.

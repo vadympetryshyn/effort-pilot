@@ -218,6 +218,19 @@ export const MODEL_LINE = 'Also add "model" and "buildModel" to the JSON: "opus"
  */
 export const LOOK_LINE = 'The message points at a link or an image. When the person asks what happened there, why, how it came out or whether it is right, and the agent must open it and find that out, it is analyze, not chat. What a word or label on it means, or whether it is the one meant, is chat; an order to change it is implement or fix, hard as it would be without the link.'
 const LOOK = /https?:\/\/|\[Image #\d/
+/**
+ * A message that is only a link or an image: with no words to classify it read as talk, though the agent has to open it
+ * and find out what the person points at. In place of LOOK_LINE, so every message with words is read as before.
+ */
+export const BARE_LINE = 'The message has no words, only a link or an image, which shows the agent something to look into. Never chat or trivial: fix with hard false and continues true when the work under way is implement or fix, else analyze, with continues true when there is work under way.'
+const lookLine = (text: string) => (!LOOK.test(text) ? '' : /[\p{L}\p{N}]/u.test(text.replace(/https?:\/\/\S+|\[Image #\d+\]/g, '')) ? LOOK_LINE : BARE_LINE)
+
+/**
+ * A prompt's text as the classifier reads it. The terminal marks a pasted image in the text ("[Image #1]"); an app or the
+ * SDK hands the image beside the text, with no mark: one is put first, so both read the same.
+ */
+export const withImage = (text: string, attachments: readonly { type: string }[] = []) =>
+  attachments.some(a => a.type === 'image') && !/\[Image #\d/.test(text) ? `[Image #1] ${text}`.trim() : text
 
 /** Claude Code turns its `ultrathink` keyword off when CLAUDE_CODE_DISABLE_ULTRATHINK is set: the word asks for nothing then. */
 export const NO_ULTRATHINK_LINE = 'Claude Code\'s "ultrathink" keyword is turned off here: the word asks for no level.'
@@ -236,7 +249,7 @@ export function prompt(text: string, task: Task | null, previous: Route | null, 
     lastAnswer ? `The agent's last answer ended:\n"""\n${lastAnswer.slice(-1200)}\n"""` : '',
     notice ? NOTICE_LINE : '',
     midTurn ? MID_LINE : '',
-    !notice && LOOK.test(text) ? LOOK_LINE : '',
+    notice ? '' : lookLine(text),
     !notice && task?.fromPlan && BUILD.includes(task.phase) ? PLAN_BUILD_LINE : '',
     noUltrathink ? NO_ULTRATHINK_LINE : '',
     `The ${notice ? 'notification' : "person's new message"}:\n"""\n${text.slice(0, 4000)}\n"""`,

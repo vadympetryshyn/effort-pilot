@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 
 import type { Route, Spend, Task, TurnRecord } from '../types'
-import { afterPlan, agreed, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, LOOK_LINE, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest } from './route'
+import { afterPlan, agreed, BARE_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, LOOK_LINE, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
 import type { Step } from './route'
 
 const route = (phase: Route['phase'], effort: Route['effort'], extra: Partial<Route> = {}): Route => ({ phase, hard: false, effort, why: 'w', ...extra })
@@ -682,6 +682,35 @@ describe('a question about a link or an image', () => {
   })
   test('the system prompt carries no such line', () => {
     expect(SYSTEM).not.toContain('points at a link or an image')
+  })
+})
+
+describe('a message that is only a link or an image', () => {
+  test('the classifier is told it shows something to look into, in place of the line for a question about one', () => {
+    for (const text of ['[Image #1]', '[Image #2] [Image #3]', 'https://app.example.com/errors/8812', '[Image #1]\nhttps://app.example.com/errors/8812', '[Image #4] ?']) {
+      expect(prompt(text, null, null, '')).toContain(BARE_LINE)
+      expect(prompt(text, null, null, '')).not.toContain(LOOK_LINE)
+    }
+  })
+  test('one word with it is a message with words; a notification is read as before', () => {
+    expect(prompt('[Image #1] why?', null, null, '')).not.toContain(BARE_LINE)
+    expect(prompt('[Image #1] why?', null, null, '')).toContain(LOOK_LINE)
+    expect(prompt('[Image #1] 為什麼', null, null, '')).not.toContain(BARE_LINE)
+    expect(prompt('continue', null, null, '')).not.toContain(BARE_LINE)
+    expect(prompt('https://app.example.com/errors/8812', null, null, '', true)).not.toContain(BARE_LINE)
+  })
+})
+
+describe('an image an app hands beside the text', () => {
+  const image = [{ type: 'image' }]
+  test('is marked in the text as the terminal marks it, so the classifier knows of it', () => {
+    expect(withImage('', image)).toBe('[Image #1]')
+    expect(withImage('why is it red?', image)).toBe('[Image #1] why is it red?')
+  })
+  test('text the terminal marked, another kind of file and no attachment leave the text alone', () => {
+    expect(withImage('[Image #3] why is it red?', image)).toBe('[Image #3] why is it red?')
+    expect(withImage('read this', [{ type: 'document' }])).toBe('read this')
+    expect(withImage('read this')).toBe('read this')
   })
 })
 
