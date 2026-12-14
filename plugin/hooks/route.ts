@@ -507,11 +507,21 @@ export function afterPlan(plan: string, planning: Task | null = null, config: Co
 
 const SKILL_LINE = 'This is not from the person: the agent itself loads a skill (its name and arguments below) while it works on the plan under way, which the person\'s message above began. Classify only what this skill makes the agent do next, judged first by the skill\'s name, and not what the person\'s message asks for overall. The rule that plan needs the person\'s explicit ask does not apply here. plan: the skill creates, writes, drafts, reviews, critiques or revises a plan (a name like create-plan, write-plan, review-plan, brainstorming; reviewing an implementation plan is still plan). implement: the skill carries out, executes or implements a plan or a step of it (a name like implement-plan, execute-plan, executing-plans: the word plan in it does not make it plan), or builds anything (writes code or tests, test-driven development, a migration, a deploy). analyze: it researches or judges something the plan needs. chat: it only looks something up. continues: true. asked, build, model and the rest: none.'
 
-/** The agent loads a skill while a plan is the work under way: classify what it does next with it. */
-export function skillPrompt(name: string, args: string, task: Task | null) {
+/**
+ * The agent loads a skill on a turn whose message read as talk: what it loads says more of the work than the words did.
+ * "Did you run the checks? It should all look good" is a question, until the agent answers it with a design pass.
+ */
+export const TALK_SKILL_LINE = 'This is not from the person: the agent itself loads a skill (its name and arguments below) to deal with the person\'s message above, which read as a quick question or a small thing. Classify what the agent does next with this skill, judged by its name and arguments together with the message. implement or fix: it builds, writes, edits or improves anything (code, tests, pages, docs, a job, a design pass with fixes), tests how something works, or commits or deploys. analyze: it has to find a cause or give a verdict (a code, security or performance review, an audit, an investigation). plan: it writes or reviews a plan; the rule that plan needs the person\'s explicit ask does not apply here. chat: it only looks something up, reads a record, a number, a status or a page, or shows something. continues: false. asked, build, model and the rest: none.'
+
+/**
+ * The agent loads a skill: classify what it does next with it. While a plan is the work under way, the plan's message
+ * goes with it (task); on a turn read as talk, that turn's message (talk).
+ */
+export function skillPrompt(name: string, args: string, task: Task | null, talk?: string) {
   return [
-    task ? `The work under way (${task.phase}) began with the person's message:\n"""\n${task.text.slice(0, 600)}\n"""` : 'No work under way yet (first turn).',
-    SKILL_LINE,
+    talk !== undefined ? `The person's message:\n"""\n${talk.slice(0, 1500)}\n"""`
+      : task ? `The work under way (${task.phase}) began with the person's message:\n"""\n${task.text.slice(0, 600)}\n"""` : 'No work under way yet (first turn).',
+    talk !== undefined ? TALK_SKILL_LINE : SKILL_LINE,
     `The skill the agent loads: ${name}${args ? `\nIts arguments:\n"""\n${args.slice(0, 1500)}\n"""` : ' (no arguments)'}`,
     'Do not answer the message: classify it. Reply with the JSON object only.',
   ].join('\n\n')
@@ -523,6 +533,22 @@ export function forSkill(task: Task | null, pick: Route | null, config: Config =
   const next = afterPlan(task.text, task, config)
   const how = task.build || task.buildModel ? 'as you asked' : next.route.effort
   return { ...next, route: { ...next.route, why: `${pick.why} (carrying out the plan: ${how})` } }
+}
+
+/** A turn read as talk, at its own effort: not one that keeps the effort of a build, nor one the person named. */
+export const isTalk = (route: Route | null) => !!route && TALK.includes(route.phase) && !route.kept && !route.asked
+
+/**
+ * A skill the agent loads on a turn read as talk (isTalk): real work (building, an analysis, a plan) raises the turn to
+ * its effort and becomes the work under way, so the follow-ups keep it; a lookup, or work that needs no more than the
+ * turn has, changes nothing. Never lowers the turn.
+ */
+export function forTalkSkill(current: Route | null, pick: Route | null, text: string, config: Config = DEFAULTS): { route: Route; task: Task } | null {
+  if (!isTalk(current) || !pick || TALK.includes(pick.phase)) return null
+  const effort = effortFor(pick.phase, pick.hard, false, config)
+  if (RANK[effort] <= RANK[current!.effort]) return null
+  const { phase, hard } = pick
+  return { route: { phase, hard, effort, continues: false, why: `the skill it loads: ${pick.why}` }, task: { phase, hard, effort, text } }
 }
 
 /**

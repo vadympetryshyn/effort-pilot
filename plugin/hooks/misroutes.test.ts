@@ -4,12 +4,13 @@ import { test } from './testkit'
 import type { Engine } from 'claude-code/testing'
 
 import type { Route, Task } from '../types'
-import { forSkill, skillPrompt } from './route'
+import { DEFAULTS, forSkill, forTalkSkill, isTalk, skillPrompt } from './route'
 
 // Two turns that ran at the wrong effort. A defect reported only as questions ("what is this? did you even test it?")
 // on a first turn reads as chat. A plan and its build in one message ("plan it all, then implement"): no new message
 // comes when the agent moves on from planning to carrying the plan out, so a skill the main loop loads during a plan is
-// read.
+// read. A message that reads as talk though the agent answers it with real work ("did you run the checks? it should all
+// look good"): the skill it loads tells, and is read too.
 
 type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
 const usage = (): Usage => ({ input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
@@ -237,5 +238,125 @@ describe('forSkill', () => {
     expect(p).toContain('step 2')
     expect(p).toContain('plan it, then build it')
     expect(skillPrompt('brainstorming', '', plan)).toContain('brainstorming (no arguments)')
+  })
+})
+
+describe('a skill the agent loads on a turn read as talk', () => {
+  const CHAT = reply('chat', false, 'asks whether the checks ran')
+  const EDITS = reply('implement', false, 'a design pass with fixes')
+  const HARD = '{"phase":"implement","hard":true,"continues":false,"asked":"none","build":"none","faulted":false,"why":"reworks every page"}'
+  const LOOKUP = reply('chat', false, 'reads a number')
+  const ASK = 'Did you run the checks? The pages should all look good too.'
+
+  test('real work raises the turn to its effort from the next request, says so, and its follow-ups keep it', async ($, on) => {
+    const seen = engine(on, [CHAT, EDITS, reply('implement', true, 'one more page')])
+    const id = await turn($, ASK)
+    await skill($, 'tools:design-review', 'every page, with fixes')
+    await step($, id, 1)
+    expect(seen.sent).toEqual(['low', 'medium'])
+    expect(seen.added).toEqual(['Effort Pilot: reasoning effort is now medium, for the work this skill does.'])
+    expect(seen.toasts.at(-1)).toBe('effort: low → med implement')
+    expect(seen.status.at(-1)).toBe('effort: med implement')
+    // The classifier read the skill with the message that began the turn.
+    expect(seen.prompts[1]).toContain(ASK)
+    expect(seen.prompts[1]).toContain('The skill the agent loads: tools:design-review')
+    expect(seen.prompts[1]).toContain('every page, with fixes')
+    await $.turn.complete({ turnId: id, answer: 'done', durationMs: 5, isAborted: false, reason: 'answer' } as never)
+    await turn($, 'The settings page too.')
+    expect(seen.prompts[2]).toContain('The work under way (implement) began with the message')
+    expect(seen.sent.at(-1)).toBe('medium')
+  })
+
+  for (const [what, read] of [['hard work', HARD], ['an analysis', RESEARCH], ['a plan', REVIEW]] as const) {
+    test(`${what} takes its own effort`, async ($, on) => {
+      const seen = engine(on, [CHAT, read])
+      const id = await turn($, ASK)
+      await skill($, 'some-skill')
+      await step($, id, 1)
+      expect(seen.sent).toEqual(['low', 'high'])
+    })
+  }
+
+  test('a plan goes on the plan model where the setting says so', { options: ON }, async ($, on) => {
+    const seen = engine(on, [CHAT, REVIEW])
+    const id = await turn($, ASK)
+    await skill($, 'create-plan')
+    await step($, id, 1)
+    expect(seen.models).toEqual([SESSION, FABLE])
+    expect(seen.added).toEqual([PLANNING])
+  })
+
+  for (const [what, read] of [['a lookup', LOOKUP], ['a read that fails', FAIL]] as const) {
+    test(`${what} changes nothing, and a later skill is read again`, async ($, on) => {
+      const seen = engine(on, [CHAT, read, EDITS])
+      const id = await turn($, ASK)
+      await skill($, 'db-read', 'signups yesterday')
+      await step($, id, 1)
+      expect(seen.added).toEqual([])
+      await skill($, 'design-review')
+      await step($, id, 2)
+      expect(seen.sent).toEqual(['low', 'low', 'medium'])
+      // Raised, the turn is work: the next skill is not read.
+      await skill($, 'test-driven-development')
+      expect(seen.prompts).toHaveLength(3)
+    })
+  }
+
+  test('an effort the person named stands, and the skill is not read', async ($, on) => {
+    const low = '{"phase":"chat","hard":false,"continues":false,"asked":"low","build":"none","faulted":false,"why":"a question, on low"}'
+    // A level named is read twice.
+    const seen = engine(on, [low, low, EDITS])
+    const id = await turn($, `${ASK} Keep it on low.`)
+    await skill($, 'design-review')
+    await step($, id, 1)
+    expect(seen.prompts).toHaveLength(2)
+    expect(seen.sent).toEqual(['low', 'low'])
+  })
+
+  test('a question during a build keeps the build\'s effort, and the skill is not read', async ($, on) => {
+    const seen = engine(on, [BUILD, CHAT, HARD])
+    await $.turn.complete({ turnId: await turn($, 'Add an export button to the reports page.'), answer: 'done', durationMs: 5, isAborted: false, reason: 'answer' } as never)
+    const id = await turn($, ASK)
+    await skill($, 'design-review')
+    await step($, id, 1)
+    expect(seen.prompts).toHaveLength(2)
+    expect(seen.sent).toEqual(['medium', 'medium', 'medium'])
+  })
+
+  test('a subagent\'s skill is not read', async ($, on) => {
+    const seen = engine(on, [CHAT, EDITS])
+    const id = await turn($, ASK)
+    await skill($, 'design-review', '', 'a1')
+    await step($, id, 1)
+    expect(seen.prompts).toHaveLength(1)
+    expect(seen.sent).toEqual(['low', 'low'])
+  })
+})
+
+describe('forTalkSkill', () => {
+  const route = (phase: Route['phase'], effort: Route['effort'], more: Partial<Route> = {}): Route => ({ phase, hard: false, effort, continues: false, why: 'a read', ...more })
+  const talk = route('chat', 'low')
+  test('real work becomes the work under way, with the person\'s message', () => {
+    const r = forTalkSkill(talk, route('fix', 'medium'), 'Is it all fine?')!
+    expect(r.route).toEqual({ phase: 'fix', hard: false, effort: 'medium', continues: false, why: 'the skill it loads: a read' })
+    expect(r.task).toEqual({ phase: 'fix', hard: false, effort: 'medium', text: 'Is it all fine?' })
+  })
+  test('a level or a model the read seems to name is no ask: the effort is the phase\'s', () => {
+    const r = forTalkSkill(talk, route('implement', 'max', { asked: 'max', model: 'fable' }), 'Is it all fine?')!
+    expect(r.route).toEqual({ phase: 'implement', hard: false, effort: 'medium', continues: false, why: 'the skill it loads: a read' })
+  })
+  test('never lowers: work that needs no more than the turn has changes nothing', () => {
+    const config = { ...DEFAULTS, talk: 'high' as const }
+    expect(forTalkSkill(route('chat', 'high'), route('implement', 'medium'), 'x', config)).toBeNull()
+    expect(forTalkSkill(talk, route('chat', 'low'), 'x')).toBeNull()
+    expect(forTalkSkill(talk, null, 'x')).toBeNull()
+  })
+  test('only a turn read as talk, at its own effort', () => {
+    expect(isTalk(talk)).toBe(true)
+    expect(isTalk(route('trivial', 'low'))).toBe(true)
+    expect(isTalk(route('chat', 'medium', { kept: true }))).toBe(false)
+    expect(isTalk(route('chat', 'low', { asked: 'low' }))).toBe(false)
+    expect(isTalk(route('analyze', 'high'))).toBe(false)
+    expect(isTalk(null)).toBe(false)
   })
 })

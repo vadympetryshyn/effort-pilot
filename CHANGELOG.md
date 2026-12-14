@@ -2,6 +2,10 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.20.11] — 2026-12-14
+
+- A message read as a quick question no longer keeps the whole turn at `low` once the agent starts real work on it. "Did you run the checks? The pages should all look good too" reads as a question, yet the agent may answer it with a design pass over every page, and all of that ran at `low`. Now, when the agent loads a skill on such a turn, the classifier reads that skill with your message: building, fixing or testing goes at the build effort (`high` when hard), a review, an investigation or a plan at `high`, from the very next request, and follow-ups keep it. A skill that only looks something up changes nothing, an effort you named stands, and the turn is never lowered. It costs one more Haiku call, only when a skill loads on a turn read as talk; how your messages themselves are read is unchanged.
+
 ## [1.20.10] — 2026-12-13
 
 - A message that is only a screenshot or a link, with no words, is now read as something for the agent to look into: it goes at `high`, as analysis, or at the build's own effort while something is being built or fixed. It often read as small talk and ran at `low`, though the agent then had to open it and find out what was wrong. Such a message now carries one line about this to the classifier in place of the one for a question about a link or an image; every message with words is read exactly as before.

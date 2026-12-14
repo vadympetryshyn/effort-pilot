@@ -3,7 +3,7 @@ import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 
 import type { AgentRun, Config, Effort, Mode, Route, Spend, Tally, Task, TurnRecord, Who } from '../types'
 import {
-  afterPlan, agreed, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, EFFORTS, flagOn, forAgent, forNotice, forSkill, fromBrief, listedAgent, managed as managedBy, modelId, versionOf,
+  afterPlan, agreed, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, EFFORTS, flagOn, forAgent, forNotice, forSkill, forTalkSkill, fromBrief, isTalk, listedAgent, managed as managedBy, modelId, versionOf,
   midTurn, noticeOf, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest, withImage,
 } from './route'
 import type { Aside, Step } from './route'
@@ -363,6 +363,7 @@ async function begin($: EngineInterface, text: string, kind: string, handBack = 
   planBegun = null
   opening = false
   const notice = NOTICE.has(kind)
+  turnText = notice ? '' : text
   await update($, blind, () => false)
   await credential($)
   if (!routed(kind) || (await read($, mode)) === 'off') {
@@ -1123,7 +1124,7 @@ async function skillLoaded($: EngineInterface, name: string, args: string) {
   if ((await read($, planMode)) || (await read($, mode)) !== 'auto') return
   if ((await read($, who)) === null || !managed(await modelOf($))) return
   const t = await taskNow($)
-  if (t?.phase !== 'plan') return
+  if (t?.phase !== 'plan') return talkSkill($, name, args)
   const { route: pick } = await ask($, skillPrompt(name, args, t), true).catch(() => ({ route: null }))
   const next = forSkill(t, pick, config)
   if (!next) return
@@ -1141,6 +1142,30 @@ async function skillLoaded($: EngineInterface, name: string, args: string) {
   told = null
   toldOn = null
   await applyNow($, 'for carrying out the plan', line, await testLine($))
+}
+
+/**
+ * The main loop loads a skill on a turn whose message read as talk: what it loads says whether the agent is answering or
+ * has started real work (a design pass, tests, a review), which no new message would tell. The skill is read; real work
+ * raises the turn to its effort from the very next request and becomes the work under way, anything else changes
+ * nothing. A person's message only: a notification and a headless agent's brief have their own floor. A control turn is
+ * read too, so both arms of the comparison count the turn under the same phase; its effort stays the person's.
+ */
+async function talkSkill($: EngineInterface, name: string, args: string) {
+  if (!turnText || (await read($, who)) !== 'person' || !isTalk(await read($, route))) return
+  const { route: pick } = await ask($, skillPrompt(name, args, null, turnText), true).catch(() => ({ route: null }))
+  const next = forTalkSkill(await read($, route), pick, turnText, config)
+  if (!next) return
+  const plans = await forPlans($)
+  await setTask($, next.task)
+  await settle($, next.route, (await forPlans($)) !== plans)
+  await publish($)
+  // A plan moves the requests on to the plan model where the setting says so (planForPlans), with its line.
+  await planSwitch($, plans)
+  const line = told
+  told = null
+  toldOn = null
+  await applyNow($, 'for the work this skill does', line)
 }
 
 /** Plan mode on the band: its effort, and the plan-mode model where its requests go on one. */
@@ -1235,6 +1260,8 @@ let turnPlan: { effort: Effort; asked: boolean } | null = null
 // The classifier's own pick for the message that started this turn (a notification's too), before the rules after it:
 // the turn's record keeps it beside the effort the rules sent.
 let turnPick: Route | null = null
+// The person's message the running turn began with, for a skill the agent loads on a turn read as talk (talkSkill).
+let turnText = ''
 // A prompt.submit ran while the session was idle: the turn that follows is that prompt's, already routed.
 let submitted = false
 // The main loop's running turn, from its turn.start to its turn.complete; null while the main loop is idle. A prompt
@@ -1612,7 +1639,8 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   // A skill the main loop loads comes back as a message of its own beside the tool result: new input, so the next
-  // request takes the effort asked for. During a plan, one that carries the plan out moves the work on to building.
+  // request takes the effort asked for. During a plan, one that carries the plan out moves the work on to building; on a
+  // turn read as talk, one that does real work raises it.
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
     const result = await next(e)
     if (e.agentId === undefined && !result.deny && !result.isError) {
