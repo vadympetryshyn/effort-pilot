@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 
 import type { Route, Spend, Task, TurnRecord } from '../types'
-import { afterPlan, agreed, BARE_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, LOOK_LINE, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
+import { afterPlan, agreed, atLeast, BARE_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, LOOK_LINE, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
 import type { Step } from './route'
 
 const route = (phase: Route['phase'], effort: Route['effort'], extra: Partial<Route> = {}): Route => ({ phase, hard: false, effort, why: 'w', ...extra })
@@ -552,7 +552,28 @@ describe('perMessage', () => {
   })
   test('without a first-party credential any model takes it per request', () => {
     expect(wholeRequest('claude-opus-5-5', false)).toBe('provider')
+    expect(wholeRequest('claude-opus-5-5', false, 'high', '2.1.346')).toBe('provider')
+    expect(wholeRequest('claude-opus-5-5', false, 'high', 'unknown')).toBe('provider')
     expect(perMessage('claude-opus-5-5', true)).toBe(true)
+  })
+  test('from Claude Code 2.1.347 the newer models take it per message without a first-party login too', () => {
+    expect(wholeRequest('claude-opus-5-5', false, 'high', '2.1.347')).toBe(null)
+    expect(wholeRequest('claude-fable-5-2', false, 'high', '2.1.350-dev.20270101.t101500.sha1a2b3c4')).toBe(null)
+    expect(wholeRequest('claude-opus-5-5', false, 'high', '2.2.0')).toBe(null)
+    // An older model or a numeric effort is still one setting of the whole request.
+    expect(wholeRequest('claude-opus-4-6', false, 'high', '2.1.347')).toBe('model')
+    expect(wholeRequest('claude-fable-5', false, 'high', '2.1.347')).toBe('model')
+    expect(wholeRequest('claude-opus-5-5', false, 32000, '2.1.347')).toBe('number')
+  })
+  test('a version is at least another by its three numbers', () => {
+    expect(atLeast('2.1.347', '2.1.347')).toBe(true)
+    expect(atLeast('2.1.348', '2.1.347')).toBe(true)
+    expect(atLeast('2.1.1000', '2.1.347')).toBe(true)
+    expect(atLeast('3.0.0', '2.1.347')).toBe(true)
+    expect(atLeast('2.1.346', '2.1.347')).toBe(false)
+    expect(atLeast('2.0.999', '2.1.347')).toBe(false)
+    expect(atLeast(undefined, '2.1.347')).toBe(false)
+    expect(atLeast('', '2.1.347')).toBe(false)
   })
   test('a numeric effort goes per request, a level per message', () => {
     expect(wholeRequest('claude-opus-5-5', true, 32000)).toBe('number')

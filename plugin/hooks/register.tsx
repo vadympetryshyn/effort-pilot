@@ -23,8 +23,12 @@ let headless = false
 // Whether the session holds a first-party Anthropic credential: read once a process (a /clear keeps the process, a
 // reload asks again); undefined until read, and taken as first-party until then.
 let firstParty: boolean | undefined
+// The Claude Code version the session runs on, read with the credential: without a first-party login the effort goes
+// per message only from PROVIDER_PER_MESSAGE on. Unread (an engine that does not answer) counts as an older one.
+let engineVersion: string | undefined
 async function credential($: EngineInterface) {
   if (firstParty !== undefined) return
+  engineVersion = await Promise.resolve().then(() => $.session.version()).then(v => v.base ?? v.version, () => undefined)
   firstParty = await $.session.authorize().then(a => a !== null, err => {
     $.ui.log(`effort-pilot: could not read the session's credential: ${String(err)}`)
     return true
@@ -36,7 +40,7 @@ const rewrites = new Set<string>()
 function aside(model: string | null | undefined): Aside | null {
   if (!managedBy(model, config)) return null
   if (rewrites.has(model ?? '')) return 'usage'
-  return wholeRequest(model, firstParty !== false, sessionEffort)
+  return wholeRequest(model, firstParty !== false, sessionEffort, engineVersion)
 }
 // A model the settings name, where the effort goes per message: a switch there costs no prompt cache. Elsewhere it is
 // one setting of the whole request, every switch rewrites the conversation's cache, and the person's own effort stands.
@@ -225,7 +229,7 @@ async function altOf($: EngineInterface, name: string): Promise<Alt | undefined>
 }
 const altModel = async ($: EngineInterface, name: string) => (await altOf($, name))?.model
 /** Effort is one setting of the whole request on this model: a switch there would rewrite the prompt cache. */
-const wholeOn = (m: string) => rewrites.has(m) || wholeRequest(m, firstParty !== false, sessionEffort) !== null
+const wholeOn = (m: string) => rewrites.has(m) || wholeRequest(m, firstParty !== false, sessionEffort, engineVersion) !== null
 /**
  * The main loop's model, as session.start, /model or the last request set it. A session that began with no
  * session.start (a /clear: the same process goes on under a new session id, its state empty) asks the engine once.

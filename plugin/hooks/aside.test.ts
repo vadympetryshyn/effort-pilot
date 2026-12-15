@@ -13,12 +13,13 @@ type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tok
 const usage = (cacheRead: number, cacheWrite = 0): Usage => ({ input_tokens: 10, output_tokens: 5, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite })
 
 /** A session on a model and a credential: counts classifier calls and records what each request carried. */
-function engine(on: On, model: string, credential: boolean, answers: Usage[] = []) {
+function engine(on: On, model: string, credential: boolean, answers: Usage[] = [], version = '2.1.346') {
   const seen = { calls: 0, sent: [] as unknown[], toasts: [] as string[], replies: [BUILD, TINY, BUILD, TINY], session: 's1' }
   let now = 0
   on('command.register', () => ({ value: { command: 'effort-pilot' } }))
   on('session.model', () => ({ value: model }))
   on('session.authorize', () => ({ value: credential ? { handle: 'h', kind: 'bearer' as const } : null }))
+  on('session.version', () => ({ value: { version, base: version, builtAt: '2026-12-14T00:00:00Z' } }))
   on('session.id', () => ({ value: seen.session }))
   on('session.messages', () => ({ value: [] }))
   on('clock.now', () => ({ value: (now += 1000) }))
@@ -85,6 +86,23 @@ test('without a first-party credential the pilot stands aside on any model', asy
   expect(seen.calls).toBe(0)
   expect(seen.sent).toEqual(['high'])
   expect(await band($)).toContain('no first-party Anthropic login')
+})
+
+test('without a first-party credential on Claude Code 2.1.347 or later the pilot switches on a per-message model', async ($, on) => {
+  const seen = engine(on, 'claude-opus-5-5', false, [], '2.1.347')
+  await start($)
+  await turn($, 'claude-opus-5-5')
+  expect(seen.calls).toBe(1)
+  expect(seen.sent).toEqual(['medium'])
+  expect(await status($)).not.toContain('off on')
+})
+
+test('without a first-party credential on Claude Code 2.1.347 an older model is still left alone', async ($, on) => {
+  const seen = engine(on, 'claude-opus-4-6', false, [], '2.1.347')
+  await start($)
+  await turn($, 'claude-opus-4-6')
+  expect(seen.calls).toBe(0)
+  expect(seen.sent).toEqual(['high'])
 })
 
 test('a numeric effort is the person\'s: it goes untouched', async ($, on) => {

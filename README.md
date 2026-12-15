@@ -46,13 +46,15 @@ claude plugin install effort-pilot --marketplace vadympetryshyn/effort-pilot
 It is on as soon as it loads: from your next message, the line above the prompt shows `⏵ effort` with the effort it
 picked and why. Nothing to configure — every setting has a default (the terminal install still says its options are
 "not yet set": Claude Code counts any option you have not saved yourself, and the defaults apply). Works on Opus and Fable (Sonnet and Haiku are left to you). Needs a recent
-Claude Code (tested on 2.1.346; keeping the work under way across a resume needs 2.1.333).
+Claude Code (tested on 2.1.347; keeping the work under way across a resume needs 2.1.333; on Bedrock, Vertex, Foundry or a
+gateway, 2.1.347).
 
-**Where it stands aside.** On the newer models (Opus 5.5, Fable 5.1 and later) with an Anthropic login, effort is set
-per message, and a switch costs no prompt cache. Elsewhere effort is one setting of the whole request, and every switch
-would rewrite the conversation's prompt cache: on Claude 4.x and older, Opus 5, Fable 5, sessions on Bedrock, Vertex,
-Foundry or a gateway, and an effort set as a number. There Effort Pilot leaves your own effort alone (no classifier call either),
-and the band says so. On a model it does not know, it watches the cache: if a switch is seen to rewrite it, it stands
+**Where it stands aside.** On the newer models (Opus 5.5, Fable 5.1 and later) effort is set per message, and a
+switch costs no prompt cache: with an Anthropic login, and from Claude Code 2.1.347 also on Bedrock, Vertex, Foundry or a
+gateway. Elsewhere effort is one setting of the whole request, and every switch would rewrite the conversation's prompt
+cache: on Claude 4.x and older, Opus 5, Fable 5, sessions without an Anthropic login on a Claude Code older than 2.1.347,
+and an effort set as a number. There Effort Pilot leaves your own effort alone (no classifier call either),
+and the band says so. On a model or setup it does not know, it watches the cache: if a switch is seen to rewrite it, it stands
 aside on that model for the rest of the session. A `maxEffortLevel` cap (yours or your organization's) still holds:
 Claude Code lowers any level above it, so Effort Pilot raises the effort only up to the cap.
 

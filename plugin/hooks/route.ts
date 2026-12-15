@@ -54,7 +54,8 @@ export function managed(model: string | null | undefined, config: Config = DEFAU
  * cache; null where the effort goes per message and a change costs no cache.
  * - model: Claude 4.x and older, and of the 5 generation Opus 5, Sonnet 5, Haiku 5 and Fable 5 (per message from Opus,
  *   Sonnet and Haiku 5.5 and Fable 5.1 on, as Claude Code's model catalog gives them per-turn effort);
- * - provider: no first-party Anthropic credential (Bedrock, Vertex, Foundry, a gateway);
+ * - provider: no first-party Anthropic credential (Bedrock, Vertex, Foundry, a gateway) on a Claude Code older than
+ *   PROVIDER_PER_MESSAGE; from that release the newer models take effort per message there too;
  * - number: the effort is a number, which goes out with every request;
  * - usage: a switch was seen to rewrite the cache (cacheRewritten), on a model not known here.
  * A model not known here counts as per message: the usage check catches it.
@@ -71,7 +72,21 @@ export function versionOf(model: string | null | undefined) {
 }
 /** Per family, the first minor version of the 5 generation that takes effort per message. */
 const PER_MESSAGE_FROM: Record<string, number> = { opus: 5, sonnet: 5, haiku: 5, fable: 1 }
-export function wholeRequest(model: string | null | undefined, firstParty: boolean, effort?: string | number): Aside | null {
+/**
+ * The first Claude Code release that sends effort per message without a first-party login: on Bedrock and Vertex
+ * before it, effort went only as the request's top-level setting, so every switch rewrote the prompt cache.
+ */
+export const PROVIDER_PER_MESSAGE = '2.1.347'
+/** A Claude Code version (`2.1.347`, `2.1.347-dev.…`) is this release or later; false for none or another spelling. */
+export function atLeast(version: string | null | undefined, min: string) {
+  const parts = (v: string) => /^(\d+)\.(\d+)\.(\d+)/.exec(v.trim())?.slice(1).map(Number)
+  const a = parts(version ?? ''), b = parts(min)
+  if (!a || !b) return false
+  for (let i = 0; i < 3; i++) if (a[i]! !== b[i]!) return a[i]! > b[i]!
+  return true
+}
+/** engine: the Claude Code version the session runs on; without one, a login other than Anthropic's stands aside. */
+export function wholeRequest(model: string | null | undefined, firstParty: boolean, effort?: string | number, engine?: string): Aside | null {
   const m = (model ?? '').toLowerCase()
   if (m) {
     // The older naming puts the generation first: claude-3-5-sonnet, claude-2.1.
@@ -84,12 +99,12 @@ export function wholeRequest(model: string | null | undefined, firstParty: boole
       if (v.major === 5 && from !== undefined && (v.minor ?? 0) < from) return 'model'
     }
   }
-  if (!firstParty) return 'provider'
+  if (!firstParty && !atLeast(engine, PROVIDER_PER_MESSAGE)) return 'provider'
   if (typeof effort === 'number') return 'number'
   return null
 }
 /** The effort goes per message on this model and setup: switching it costs no prompt cache. */
-export const perMessage = (model: string | null | undefined, firstParty: boolean, effort?: string | number) => wholeRequest(model, firstParty, effort) === null
+export const perMessage = (model: string | null | undefined, firstParty: boolean, effort?: string | number, engine?: string) => wholeRequest(model, firstParty, effort, engine) === null
 /** One model under two spellings: case aside, and a trailing tag such as [1m] dropped. */
 export const sameModel = (a: string | null | undefined, b: string | null | undefined) => {
   const bare = (m: string | null | undefined) => (m ?? '').trim().toLowerCase().replace(/\[[^\]]*\]$/, '')
@@ -116,7 +131,7 @@ export const isModel = (asked: string, session: string | null | undefined) =>
 
 /** How the band, the status and stats say the pilot stands aside on a model (after "Effort Pilot: "). */
 export function asideText(model: string, why: Aside) {
-  const detail = { model: '', provider: ' (no first-party Anthropic login: Bedrock, Vertex, Foundry or a gateway)', number: ' (your effort is a number)', usage: ' (a switch was seen to rewrite the prompt cache)' }[why]
+  const detail = { model: '', provider: ` (no first-party Anthropic login: Bedrock, Vertex, Foundry or a gateway; Claude Code ${PROVIDER_PER_MESSAGE} or later sets it per message there)`, number: ' (your effort is a number)', usage: ' (a switch was seen to rewrite the prompt cache)' }[why]
   return `off on ${model} — effort is one setting per request here${detail}, so a change would rewrite the prompt cache; your own effort stands`
 }
 

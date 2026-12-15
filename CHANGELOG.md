@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.0] — 2026-12-15
+
+- Effort Pilot now works on Bedrock, Vertex, Foundry and gateways too, from Claude Code 2.1.347. It used to stand aside on any session without an Anthropic login, because there effort went out as one setting of the whole request, and every switch rewrote the conversation's prompt cache. Claude Code 2.1.347 sends effort per message there for the newer models (Opus 5.5, Fable 5.1 and later), so a switch keeps the cache, and the pilot now steers those sessions as it does with an Anthropic login. The classifier call goes through the same provider, so its small model must be enabled there; where it gives no answer, the turn runs at your own effort. On an older Claude Code, on Claude 4.x, Opus 5 or Fable 5, or with an effort set as a number, it still stands aside, and the band now names the version that lifts it. If a switch is still seen to rewrite the cache (a gateway that drops the per-message setting), it stands aside on that model for the rest of the session, as before.
+- Tested on Claude Code 2.1.347.
+
 ## [1.20.11] — 2026-12-14
 
 - A message read as a quick question no longer keeps the whole turn at `low` once the agent starts real work on it. "Did you run the checks? The pages should all look good too" reads as a question, yet the agent may answer it with a design pass over every page, and all of that ran at `low`. Now, when the agent loads a skill on such a turn, the classifier reads that skill with your message: building, fixing or testing goes at the build effort (`high` when hard), a review, an investigation or a plan at `high`, from the very next request, and follow-ups keep it. A skill that only looks something up changes nothing, an effort you named stands, and the turn is never lowered. It costs one more Haiku call, only when a skill loads on a turn read as talk; how your messages themselves are read is unchanged.
