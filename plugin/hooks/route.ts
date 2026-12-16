@@ -77,6 +77,18 @@ const PER_MESSAGE_FROM: Record<string, number> = { opus: 5, sonnet: 5, haiku: 5,
  * before it, effort went only as the request's top-level setting, so every switch rewrote the prompt cache.
  */
 export const PROVIDER_PER_MESSAGE = '2.1.347'
+/**
+ * The first Claude Code release where approving a plan can switch the effort by itself: an approval that leaves plan
+ * mode for a mode that asks for fewer permissions (APPROVAL_MODES) adds the engine's own note of that mode, which
+ * counts as new input. A line of the pilot's right behind the approval would undo that: the engine then holds the
+ * plan's effort until the next message, as it always did before this release.
+ */
+export const APPROVAL_SWITCHES = '2.1.348'
+/** The permission modes whose approval switches the effort; `default` (each edit approved by hand) adds no note. */
+const APPROVAL_MODES = ['auto', 'acceptEdits', 'bypassPermissions']
+/** An approval into this permission mode, on this Claude Code, sends the build's effort with the very next request. */
+export const approvalSwitches = (engine: string | null | undefined, mode: string | null | undefined) =>
+  atLeast(engine, APPROVAL_SWITCHES) && APPROVAL_MODES.includes(mode ?? '')
 /** A Claude Code version (`2.1.347`, `2.1.347-dev.…`) is this release or later; false for none or another spelling. */
 export function atLeast(version: string | null | undefined, min: string) {
   const parts = (v: string) => /^(\d+)\.(\d+)\.(\d+)/.exec(v.trim())?.slice(1).map(Number)

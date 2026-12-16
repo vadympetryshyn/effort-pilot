@@ -3,7 +3,7 @@ import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 
 import type { AgentRun, Config, Effort, Mode, Route, Spend, Tally, Task, TurnRecord, Who } from '../types'
 import {
-  afterPlan, agreed, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, EFFORTS, flagOn, forAgent, forNotice, forSkill, forTalkSkill, fromBrief, isTalk, listedAgent, managed as managedBy, modelId, versionOf,
+  afterPlan, agreed, approvalSwitches, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, EFFORTS, flagOn, forAgent, forNotice, forSkill, forTalkSkill, fromBrief, isTalk, listedAgent, managed as managedBy, modelId, versionOf,
   midTurn, noticeOf, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest, withImage,
 } from './route'
 import type { Aside, Step } from './route'
@@ -1066,9 +1066,11 @@ async function aim($: EngineInterface, name: string, any = false): Promise<Effor
  * on tool results alone. The line says so, only when the effort or the model moves. waits: the line follows a tool
  * result alone, where the engine sends it as a system message, no new input (an approved plan, plan mode entered), so
  * the effort takes over from the next message; the model, sent per request, moves now. Was: the line said the effort
- * "is now" the new one, while the rest of that turn still went at the old.
+ * "is now" the new one, while the rest of that turn still went at the old. switched: the approval itself carries the
+ * new effort to the next request (approvalSwitches), unless a line stands right behind it: the line waits for the next
+ * tool's result.
  */
-async function applyNow($: EngineInterface, purpose: string, line: string | null = null, also: string | null = null, waits = false) {
+async function applyNow($: EngineInterface, purpose: string, line: string | null = null, also: string | null = null, waits = false, switched = false) {
   const name = await read($, model)
   const [w, next, alt] = [await read($, wire), await aim($, name), await altModel($, name)]
   // Another model is entered or left: the line says so, and the request after it goes on that model.
@@ -1076,13 +1078,18 @@ async function applyNow($: EngineInterface, purpose: string, line: string | null
   const changed = moves || (!!w && !!next && next !== w)
   if (!line && !changed && !also) return
   const where = !moves ? '' : alt ? `on ${alt}` : `back on the session's model (${name})`
-  const later = waits && !!w && !!next && next !== w
+  const later = waits && !switched && !!w && !!next && next !== w
   const own = line ?? (!changed ? null : next
     ? later
       ? `Effort Pilot: ${where ? `${where} now; ` : ''}reasoning effort goes to ${next} from the next message, ${purpose}.`
       : `Effort Pilot: reasoning effort is now ${next}${where ? `, ${where}` : ''}, ${purpose}.`
     : `Effort Pilot: ${alt ? `the model is now ${alt}` : where}, ${purpose}.`)
   const text = [own, also].filter(Boolean).join(' ')
+  if (switched && w && next && next !== w) {
+    midLine = midLine ? `${midLine} ${text}` : text
+    freshInput = true
+    return
+  }
   // Never throws: the tool has already run, and the hook must hand back its result.
   const added = await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }).catch(err => ({ deny: String(err) }))
   if (added.deny) $.ui.log(`effort-pilot: ${next ?? alt ?? name} waits for the next new input: ${added.deny}`)
@@ -1251,6 +1258,8 @@ type Decision = {
 }
 // A message typed mid-turn reaches the model on the next request: that request carries new input.
 let freshInput = false
+// The permission mode the last approved plan left plan mode for, as the engine named it (approvalSwitches).
+let approvedInto: string | undefined
 // The origin and text of messages typed mid-turn and not yet delivered: read once they reach the agent, inside the
 // turn (turn.step) or as the next turn's prompt when the turn ends first (turn.start).
 let queued: string | null = null
@@ -1589,8 +1598,8 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   // Plan mode is the engine's fact: the permission mode it hands every classic hook, read before each turn. Within
-  // a turn, plan mode ends when an ExitPlanMode call is approved (the classic PostToolUse of that call still reads
-  // plan), and starts when EnterPlanMode runs. Either changes the effort from the very next request (applyNow).
+  // a turn, plan mode ends when an ExitPlanMode call is approved (tool.call, below), and starts when
+  // EnterPlanMode runs. When the new effort takes over: applyNow.
   on('classic.UserPromptSubmit', async ($, e, next) => {
     const plan = e.permission_mode === 'plan'
     // The person left plan mode (Shift+Tab) before this prompt, which was routed as plan mode's: route it again, now.
@@ -1611,14 +1620,23 @@ export const register: Register = (on, options) => {
     return extra ? { ...result, additionalContext: [...(result.additionalContext ?? []), extra] } : result
   }).catch(($, e, next) => next(e))
   // A switch asked for mid-turn whose line did not go with the message: the model reads it with the next tool result.
+  // Not with the plan approval's own where that switches the effort: a line there would hold the old one (approvalSwitches).
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     if (e.agentId !== undefined || !midLine || result.deny !== undefined) return result
+    if (e.tool === 'ExitPlanMode' && approvalSwitches(engineVersion, approvedInto)) return result
     const line = midLine
     midLine = null
     return { ...result, context: [...(result.context ?? []), line] }
   }).catch(($, e, next) => next(e))
+  // The permission mode the approval left plan mode for: the classic PostToolUse of the call reads it, before the call
+  // returns here (from Claude Code 2.1.348; before it, that hook still read plan).
+  on('classic.PostToolUse', async ($, e, next) => {
+    if (e.agent_id === undefined && e.tool_name === 'ExitPlanMode') approvedInto = e.permission_mode
+    return next(e)
+  }).catch(($, e, next) => next(e))
   on('tool.call', { tool: 'ExitPlanMode' }, async ($, e, next) => {
+    if (e.agentId === undefined) approvedInto = undefined
     const result = await next(e)
     if (e.agentId === undefined && !result.deny && !result.isError) {
       // Out of plan mode first, so what the approval sets (the build's effort and model) is read off plan mode.
@@ -1628,7 +1646,7 @@ export const register: Register = (on, options) => {
       const { plan } = result.result ?? {}
       const line = await approved($, typeof plan === 'string' ? plan : '')
       await publish($)
-      await applyNow($, 'for carrying out the approved plan', line, await testLine($), true)
+      await applyNow($, 'for carrying out the approved plan', line, await testLine($), true, approvalSwitches(engineVersion, approvedInto))
     }
     return result
   }).catch(($, e, next) => next(e))

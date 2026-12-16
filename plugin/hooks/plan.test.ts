@@ -5,8 +5,9 @@ import { PLAN_BUILD_LINE } from './route'
 import type { Engine } from 'claude-code/testing'
 
 // Claude Code takes a new effort only on a request with new input: a step whose only new input is tool results keeps
-// the one in effect. A plan approved or plan mode entered mid-turn adds one user-side line after the tool's result,
-// so the very next request goes at the new effort.
+// the one in effect. A plan approved or plan mode entered mid-turn adds one line after the tool's result, which names the
+// effort the next message brings. From Claude Code 2.1.348 an approval into a mode that asks for fewer permissions
+// brings it at once, unless a line stands right behind the approval: the pilot's goes with the next tool's result.
 
 const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 const PLAN = '{"phase":"plan","hard":false,"continues":false,"asked":"none","build":"none","faulted":false,"why":"design the feature"}'
@@ -14,17 +15,20 @@ const PLAN_MAX = '{"phase":"plan","hard":false,"continues":false,"asked":"max","
 const BUILD = '{"phase":"implement","hard":false,"continues":false,"asked":"none","build":"none","faulted":false,"why":"add the button"}'
 const APPROVED = 'User has approved your plan. You can now start coding.'
 
+/** Holds an approval open between its tool running and the call returning, where Claude Code runs the classic hook. */
+type Gate = { entered: () => void; named: Promise<void> }
 type Answer = { deny: string } | { isError: true } | { approved: true }
 
 /**
  * A session on a managed model: what the classifier answers, what each request carried, the lines the plugin added, the
  * status lines shown and the turn records kept (in a file system in memory).
  */
-function engine(on: On, reply: string | ((prompt: string) => string), answer: Answer = { approved: true }) {
+function engine(on: On, reply: string | ((prompt: string) => string), answer: Answer = { approved: true }, version?: string, gate?: Gate) {
   const seen = { sent: [] as unknown[], added: [] as string[], status: [] as string[], files: new Map<string, string>() }
   const records = () => [...seen.files.values()].flatMap(t => t.split('\n').filter(Boolean)).map(l => JSON.parse(l) as Record<string, unknown>)
   on('command.register', () => ({ value: { command: 'effort-pilot' } }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  if (version) on('session.version', () => ({ value: { version, base: version, builtAt: '2026-12-15T00:00:00Z' } }))
   on('session.id', () => ({ value: 's1' }))
   on('session.messages', () => ({ value: [] }))
   on('clock.now', () => ({ value: 0 }))
@@ -51,7 +55,13 @@ function engine(on: On, reply: string | ((prompt: string) => string), answer: An
     seen.added.push(e.message.content.map(b => (b.type === 'text' ? b.text : '')).join(''))
     return next(e)
   })
-  on('tool.call', () => ('deny' in answer ? answer : 'isError' in answer
+  on('classic.PostToolUse', () => ({}) as never)
+  if (gate) on('tool.call', { tool: 'ExitPlanMode' }, async (_$, e, next) => {
+    gate.entered()
+    await gate.named
+    return next(e)
+  })
+  on('tool.call', (_$, e) => (e.tool !== 'ExitPlanMode' && e.tool !== 'EnterPlanMode' ? { result: 'ok', text: 'ok' } : 'deny' in answer ? answer : 'isError' in answer
     ? { isError: true, result: 'it failed', text: 'it failed' }
     : { result: { plan: 'Add the button.' }, text: APPROVED }) as never)
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
@@ -95,6 +105,47 @@ test('an approved plan adds one line naming the build effort, and the next reque
   await step($, 1)
   expect(seen.added).toEqual(['Effort Pilot: reasoning effort goes to medium from the next message, for carrying out the approved plan.'])
   expect(seen.sent).toEqual(['high', 'medium'])
+})
+
+/** A plan approved on this Claude Code: the classic hook names the mode plan mode was left for, then the call returns. */
+async function approvedInto($: Engine, on: On, version: string, mode: string) {
+  let entered = () => {}
+  let named = () => {}
+  const running = new Promise<void>(done => (entered = done))
+  const seen = engine(on, PLAN, { approved: true }, version, { entered: () => entered(), named: new Promise<void>(done => (named = done)) })
+  await planning($)
+  const call = exit($) as Promise<{ context?: string[] }>
+  await running
+  await $.classic.PostToolUse({ tool_name: 'ExitPlanMode', tool_input: {}, tool_response: {}, tool_use_id: 'tu1', permission_mode: mode } as never)
+  named()
+  return { seen, approval: await call }
+}
+const bash = ($: Engine) => $.tool.call({ tool: 'Bash', command: 'ls', tool_use_id: 'tu9' } as never) as Promise<{ context?: string[] }>
+const NOW = 'Effort Pilot: reasoning effort is now medium, for carrying out the approved plan.'
+const NEXT = 'Effort Pilot: reasoning effort goes to medium from the next message, for carrying out the approved plan.'
+
+for (const mode of ['auto', 'acceptEdits', 'bypassPermissions']) {
+  test(`on Claude Code 2.1.348 a plan approved into ${mode} adds no line behind the approval: it goes with the next tool's result, once`, async ($, on) => {
+    const { seen, approval } = await approvedInto($, on, '2.1.348', mode)
+    expect(approval.context).toBe(undefined)
+    await step($, 1)
+    expect(seen.added).toEqual([])
+    expect(seen.sent).toEqual(['high', 'medium'])
+    expect((await bash($)).context).toEqual([NOW])
+    expect((await bash($)).context).toBe(undefined)
+  })
+}
+
+test('an approval that keeps asking for each edit still names the next message', async ($, on) => {
+  const { seen } = await approvedInto($, on, '2.1.348', 'default')
+  expect(seen.added).toEqual([NEXT])
+  expect((await bash($)).context).toBe(undefined)
+})
+
+test('on Claude Code 2.1.347 an approval into auto mode still names the next message', async ($, on) => {
+  const { seen } = await approvedInto($, on, '2.1.347', 'auto')
+  expect(seen.added).toEqual([NEXT])
+  expect((await bash($)).context).toBe(undefined)
 })
 
 test('after an approved plan, a remark or a side question keeps the build effort; a new tiny task may go low', async ($, on) => {

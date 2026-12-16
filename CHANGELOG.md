@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.1] — 2026-12-16
+
+- An approved plan is now built at the build effort from its first step, on Claude Code 2.1.348 or later, when you approve it into auto mode, auto-accepted edits or bypassed permissions. Claude Code takes a new effort only with new input, and until 2.1.348 an approval was none, so a build that followed it in the same turn stayed at the plan's `high` until your next message or a loaded skill, however many steps it took. From 2.1.348 such an approval does switch the effort, but the pilot's own line about the switch, placed right behind it, held the old one. That line now goes with the next tool's result instead, and the prompt cache stays intact. With each edit approved by hand, or on an older Claude Code, nothing changes: the effort still moves with the next message, and the line says so.
+- Tested on Claude Code 2.1.348.
+
 ## [1.21.0] — 2026-12-15
 
 - Effort Pilot now works on Bedrock, Vertex, Foundry and gateways too, from Claude Code 2.1.347. It used to stand aside on any session without an Anthropic login, because there effort went out as one setting of the whole request, and every switch rewrote the conversation's prompt cache. Claude Code 2.1.347 sends effort per message there for the newer models (Opus 5.5, Fable 5.1 and later), so a switch keeps the cache, and the pilot now steers those sessions as it does with an Anthropic login. The classifier call goes through the same provider, so its small model must be enabled there; where it gives no answer, the turn runs at your own effort. On an older Claude Code, on Claude 4.x, Opus 5 or Fable 5, or with an effort set as a number, it still stands aside, and the band now names the version that lifts it. If a switch is still seen to rewrite the cache (a gateway that drops the per-message setting), it stands aside on that model for the rest of the session, as before.
