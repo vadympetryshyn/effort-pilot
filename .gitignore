@@ -38,3 +38,4 @@ plugin/.claude-plugin/types/
 .vscode/
 .idea/
 /.codex/config.toml
+/GEMINI.md
