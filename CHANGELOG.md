@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.2] — 2026-12-17
+
+- A screenshot or a link with only a few words beside it is now read by what those words mean there. "What is this?" under an error or an email that turned up goes at `high`, as analysis, and "not there" or "nothing" under a screenshot, right after the agent said the work was done, goes at `high` as a fix of work that fell short. Both often read as a quick remark and ran at `low`, though the agent then had to dig. "What is this number?" stays `low`, and so does a few-word answer to the agent's own question. Only a message with a link or an image and at most forty characters of words carries the new line to the classifier; every other message is read exactly as before.
+- Tested on Claude Code 2.1.351.
+
 ## [1.21.1] — 2026-12-16
 
 - An approved plan is now built at the build effort from its first step, on Claude Code 2.1.348 or later, when you approve it into auto mode, auto-accepted edits or bypassed permissions. Claude Code takes a new effort only with new input, and until 2.1.348 an approval was none, so a build that followed it in the same turn stayed at the plan's `high` until your next message or a loaded skill, however many steps it took. From 2.1.348 such an approval does switch the effort, but the pilot's own line about the switch, placed right behind it, held the old one. That line now goes with the next tool's result instead, and the prompt cache stays intact. With each edit approved by hand, or on an older Claude Code, nothing changes: the effort still moves with the next message, and the line says so.

@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 
 import type { Route, Spend, Task, TurnRecord } from '../types'
-import { afterPlan, agreed, atLeast, BARE_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, flagOn, forAgent, forNotice, LOOK_LINE, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
+import { afterPlan, agreed, atLeast, BARE_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, FEW_LINE, flagOn, forAgent, forNotice, LOOK_LINE, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
 import type { Step } from './route'
 
 const route = (phase: Route['phase'], effort: Route['effort'], extra: Partial<Route> = {}): Route => ({ phase, hard: false, effort, why: 'w', ...extra })
@@ -719,6 +719,28 @@ describe('a message that is only a link or an image', () => {
     expect(prompt('[Image #1] 為什麼', null, null, '')).not.toContain(BARE_LINE)
     expect(prompt('continue', null, null, '')).not.toContain(BARE_LINE)
     expect(prompt('https://app.example.com/errors/8812', null, null, '', true)).not.toContain(BARE_LINE)
+  })
+})
+
+describe('a link or an image with only a few words', () => {
+  test('the classifier is told that what it shows carries the point, beside the line for a question about one', () => {
+    for (const text of ['[Image #1] what is this', 'https://status.example.com/incidents/91 what is this?', '[Image #3] not there', '[Image #1] [Image #2]\nstill nothing', '[Image #1] 這是什麼']) {
+      expect(prompt(text, task('implement', 'medium'), route('implement', 'medium'), 'Done, the badge is in the header.')).toContain(`${LOOK_LINE} ${FEW_LINE}`)
+    }
+    expect(prompt('[Image #2] not there', task('implement', 'medium'), route('implement', 'medium'), '', false, true)).toContain(FEW_LINE)
+  })
+  test('the link and the image marks do not count: forty characters of words are a few, one more is not', () => {
+    const link = `https://app.example.com/${'a'.repeat(80)}`
+    expect(prompt(`[Image #1] ${link} ${'w'.repeat(40)}`, null, null, '')).toContain(FEW_LINE)
+    expect(prompt(`[Image #1] ${link} ${'w'.repeat(41)}`, null, null, '')).not.toContain(FEW_LINE)
+    expect(prompt(`[Image #1] ${link} ${'w'.repeat(41)}`, null, null, '')).toContain(LOOK_LINE)
+  })
+  test('with no words, no link, or in a notification or a brief, all is read as before', () => {
+    expect(prompt('[Image #1]', null, null, '')).not.toContain(FEW_LINE)
+    expect(prompt('what is this', null, null, '')).not.toContain(FEW_LINE)
+    expect(prompt('https://app.example.com/runs/42 done', null, null, '', true)).not.toContain(FEW_LINE)
+    expect(briefPrompt('Explore', 'read a page', 'https://app.example.com/runs/42 what is this', null)).not.toContain(FEW_LINE)
+    expect(SYSTEM).not.toContain(FEW_LINE)
   })
 })
 

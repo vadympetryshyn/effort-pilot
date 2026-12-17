@@ -250,7 +250,21 @@ const LOOK = /https?:\/\/|\[Image #\d/
  * and find out what the person points at. In place of LOOK_LINE, so every message with words is read as before.
  */
 export const BARE_LINE = 'The message has no words, only a link or an image, which shows the agent something to look into. Never chat or trivial: fix with hard false and continues true when the work under way is implement or fix, else analyze, with continues true when there is work under way.'
-const lookLine = (text: string) => (!LOOK.test(text) ? '' : /[\p{L}\p{N}]/u.test(text.replace(/https?:\/\/\S+|\[Image #\d+\]/g, '')) ? LOOK_LINE : BARE_LINE)
+/**
+ * Added to LOOK_LINE when only a few words go with the link or the image: there what it shows is the message. "What is
+ * this?" about an error that turned up read as talk, and "not there" after work reported done read as a remark, so both
+ * went at the talk effort through a run of digging. Its own line: the same clauses inside LOOK_LINE moved longer
+ * messages that read right. The wording is measured, the word in each language too.
+ */
+export const FEW_LINE = 'It has only a few words, so what it shows carries the point. "What is this?" about something that turned up there (a window, an error, an email) is analyze: the agent must find out; about one number, icon or word in it, chat. When the agent\'s last answer said the work is done and the words say it is not there or has not changed ("not there", "nothing", "немає"), the work fell short: faulted true, fix with hard true, continues true. When that answer asked a question or asked for the image, the words only answer it: not faulted. Nor is a look the person dislikes.'
+// The longest message, in characters without its links and image marks, that counts as a few words.
+const FEW = 40
+const lookLine = (text: string) => {
+  if (!LOOK.test(text)) return ''
+  const words = text.replace(/https?:\/\/\S+|\[Image #\d+\]/g, '').trim()
+  if (!/[\p{L}\p{N}]/u.test(words)) return BARE_LINE
+  return words.length <= FEW ? `${LOOK_LINE} ${FEW_LINE}` : LOOK_LINE
+}
 
 /**
  * A prompt's text as the classifier reads it. The terminal marks a pasted image in the text ("[Image #1]"); an app or the
