@@ -862,3 +862,30 @@ describe('a level set for another AI tool', () => {
     expect(SYSTEM).not.toContain('Codex')
   })
 })
+
+describe('a classifier reply that corrects itself', () => {
+  const obj = (phase: string, why: string) => JSON.stringify({ phase, hard: false, continues: false, restate: false, asked: 'none', build: 'none', faulted: false, why })
+
+  test('the last object is the one taken', () => {
+    const reply = `${obj('fix', 'check a finished change')}\n\nWait, correcting: checking a change is a verdict.\n\n${obj('analyze', 'verdict on a change')}`
+    expect(parse(reply)?.phase).toBe('analyze')
+    expect(parse(reply)?.effort).toBe('high')
+  })
+
+  test('a second object cut off by the length limit leaves the first', () => {
+    const reply = `${obj('implement', 'add the button')}\n\nWait: ${obj('analyze', 'x').slice(0, 40)}`
+    expect(parse(reply)?.phase).toBe('implement')
+  })
+
+  test('braces inside a string do not split the object', () => {
+    expect(parse(obj('chat', 'what does {name} mean in the template?'))?.phase).toBe('chat')
+  })
+
+  test('a later object with no known phase does not replace the answer', () => {
+    expect(parse(`${obj('plan', 'design the schema')}\nExample: {"a": 1}`)?.phase).toBe('plan')
+  })
+
+  test('a dangling quote before the closing brace is still read', () => {
+    expect(parse('{"phase":"trivial","hard":false,"why":"thanks","}')?.phase).toBe('trivial')
+  })
+})

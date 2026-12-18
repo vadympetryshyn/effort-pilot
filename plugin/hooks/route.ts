@@ -730,11 +730,45 @@ function objectOf(text: string): Record<string, unknown> {
   }
 }
 
+/**
+ * The reply's top-level `{…}` spans, in order. A small model now and then writes a second object after the first
+ * ("Wait, correcting: {…}"): one greedy match over both parses as neither.
+ */
+function objectsIn(reply: string): string[] {
+  const spans: string[] = []
+  let depth = 0, start = -1, quoted = false, escaped = false
+  for (let i = 0; i < reply.length; i++) {
+    const c = reply[i]
+    if (quoted) {
+      if (escaped) escaped = false
+      else if (c === '\\') escaped = true
+      else if (c === '"') quoted = false
+    } else if (c === '"' && depth > 0) quoted = true
+    else if (c === '{') {
+      if (depth === 0) start = i
+      depth++
+    } else if (c === '}' && depth > 0 && --depth === 0) spans.push(reply.slice(start, i + 1))
+  }
+  return spans
+}
+
+/** The object the reply settles on: its last one with a known phase (a correction comes after what it corrects). */
+function settled(reply: string): Record<string, unknown> | null {
+  const greedy = reply.match(/\{[\s\S]*\}/)
+  const spans = objectsIn(reply).reverse()
+  for (const text of greedy ? [...spans, greedy[0]] : spans) {
+    try {
+      const v = objectOf(text)
+      if (PHASES.some(x => x === v?.phase)) return v
+    } catch {}
+  }
+  return null
+}
+
 export function parse(reply: string, config: Config = DEFAULTS): Route | null {
-  const match = reply.match(/\{[\s\S]*\}/)
-  if (!match) return null
+  const v = settled(reply)
+  if (!v) return null
   try {
-    const v = objectOf(match[0])
     const phase = PHASES.find(x => x === v.phase)
     if (!phase) return null
     const hard = v.hard === true && (phase === 'implement' || phase === 'fix')

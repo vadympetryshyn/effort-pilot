@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.3] — 2026-12-18
+
+- A classifier answer that corrects itself is now read by its correction. The small model now and then writes its answer, adds "wait, correcting:" and writes a second one; the pilot read the two together as no answer at all, so the turn ran at your own effort (a headless session asked again, a second call). It now takes the last complete answer, and the first one when the second is cut off. Long briefs for verification agents showed it most often. Every answer with a single object reads exactly as before.
+- Tested on Claude Code 2.1.352.
+
 ## [1.21.2] — 2026-12-17
 
 - A screenshot or a link with only a few words beside it is now read by what those words mean there. "What is this?" under an error or an email that turned up goes at `high`, as analysis, and "not there" or "nothing" under a screenshot, right after the agent said the work was done, goes at `high` as a fix of work that fell short. Both often read as a quick remark and ran at `low`, though the agent then had to dig. "What is this number?" stays `low`, and so does a few-word answer to the agent's own question. Only a message with a link or an image and at most forty characters of words carries the new line to the classifier; every other message is read exactly as before.
