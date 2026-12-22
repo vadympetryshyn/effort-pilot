@@ -2,6 +2,13 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.4] — 2026-12-22
+
+- An effort you change with a shortcut (`Shift+Up`, `Shift+Down`, `Ctrl+X =`, `Ctrl+X -`) or in the `/effort` slider is now kept. Only a level typed after `/effort` was taken as yours: after a shortcut, Claude Code showed the new level while the pilot went on sending its own pick. Now it works as `/effort <level>` does: the work under way and its follow-ups go at your level, and a new task goes back to the pilot's pick. An effort Claude Code raises for one turn (`ultrathink`, a skill's own effort) is not taken for yours. A `Ctrl+X` shortcut reaches no plugin, so it is seen from the change itself: not before a session's first message, not in the middle of a turn, and not when it lands on `xhigh`; `Shift+Up` and the slider work there too.
+- An effort you set for some work, in words or by hand, now also holds when you ask to shorten, rephrase or translate its last answer. Such a request took the pilot's own pick, mostly `low`, whatever level you had set; where you set none, it still does.
+- Opus 5.6 works like Opus 5.5: its effort goes per message, so a switch costs no prompt cache, and `/effort-pilot report` counts its cost at its own prices. Its own default effort is `medium`, and an effort you saved for Opus 5.5 does not carry over; the pilot's levels stay as you set them.
+- Tested on Claude Code 2.1.354.
+
 ## [1.21.3] — 2026-12-18
 
 - A classifier answer that corrects itself is now read by its correction. The small model now and then writes its answer, adds "wait, correcting:" and writes a second one; the pilot read the two together as no answer at all, so the turn ran at your own effort (a headless session asked again, a second call). It now takes the last complete answer, and the first one when the second is cut off. Long briefs for verification agents showed it most often. Every answer with a single object reads exactly as before.

@@ -169,6 +169,17 @@ describe('carry', () => {
     expect(pick.continues).toBe(false)
     expect(carry(task('analyze', 'high'), pick, 'translate it').route.effort).toBe('low')
   })
+  test('restating it keeps an effort the person asked for that work, and the work stays under way', () => {
+    const work = { ...task('trivial', 'high'), asked: 'high' as const }
+    for (const phase of ['trivial', 'fix']) {
+      const pick = parse(`{"phase":"${phase}","hard":false,"continues":true,"restate":true,"why":"shorten"}`)!
+      const r = carry(work, pick, 'shorten it to one sentence')
+      expect(r.route.effort).toBe('high')
+      expect(r.task).toEqual(work)
+    }
+    const other = parse('{"phase":"trivial","hard":false,"continues":false,"restate":false,"why":"a typo"}')!
+    expect(carry(work, other, 'fix the typo in the title').route.effort).toBe('low')
+  })
   test('moving from planning to building takes the build\'s effort', () => {
     expect(carry(task('plan', 'xhigh'), route('implement', 'medium', { continues: true }), 'go').route.effort).toBe('medium')
     expect(carry(task('plan', 'xhigh'), route('implement', 'high', { hard: true, continues: true }), 'go').route.effort).toBe('medium')
@@ -521,7 +532,7 @@ describe('turn records', () => {
 
 describe('perMessage', () => {
   test('the newer models on a first-party login take effort per message', () => {
-    for (const m of ['claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-fable-5-1', 'claude-fable-5-1-20260301', 'claude-fable-5-1[1m]', 'claude-sonnet-5-5', 'claude-haiku-5-5']) {
+    for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-opus-5-5[1m]', 'claude-fable-5-1', 'claude-fable-5-1-20260301', 'claude-fable-5-1[1m]', 'claude-sonnet-5-5', 'claude-haiku-5-5']) {
       expect(perMessage(m, true)).toBe(true)
     }
   })
@@ -534,7 +545,7 @@ describe('perMessage', () => {
     for (const m of ['claude-opus-5', 'claude-opus-5-20260101', 'claude-opus-5[1m]', 'claude-opus-5-20260101[1m]', 'claude-sonnet-5', 'claude-sonnet-5-20260101', 'claude-haiku-5', 'us.anthropic.claude-opus-5-v1:0']) {
       expect(wholeRequest(m, true)).toBe('model')
     }
-    for (const m of ['claude-opus-5-5', 'claude-opus-5-5-20260601', 'claude-opus-5-5[1m]', 'claude-sonnet-5-5', 'claude-sonnet-5-5-20260601', 'claude-haiku-5-5']) {
+    for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-opus-5-5-20260601', 'claude-opus-5-5[1m]', 'claude-sonnet-5-5', 'claude-sonnet-5-5-20260601', 'claude-haiku-5-5']) {
       expect(wholeRequest(m, true)).toBe(null)
     }
   })

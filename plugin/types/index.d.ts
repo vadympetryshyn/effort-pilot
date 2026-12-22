@@ -25,6 +25,8 @@ export type Route = {
   why: string
   /** The classifier read the message as part of the work already under way (adds to it, refines it, asks about it). */
   continues?: boolean
+  /** It only restates the last answer (shorter, translated): light work of its own, but at an effort the person asked for that work. */
+  restates?: true
   /** The effort was kept from the task under way rather than taken from this message alone. */
   kept?: boolean
   /** The effort the person asked for, in their words, for this work: it stands over the rule. */

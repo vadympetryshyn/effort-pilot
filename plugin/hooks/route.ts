@@ -462,7 +462,8 @@ export function carry(task: Task | null, pick: Route, text: string, config: Conf
   // A test stage named in a follow-up joins the work under way.
   if (pick.continues && (pick.testModel || pick.test)) task = { ...task, ...testStage(pick, task) }
   // An effort the person asked for this work holds for its follow-ups.
-  if (pick.continues && task.asked && !(THINK.includes(task.phase) && BUILD.includes(pick.phase))) {
+  // Restating that work's last answer (shorter, translated) is a follow-up too: light only where the pilot chose the effort.
+  if ((pick.continues || pick.restates) && task.asked && !(THINK.includes(task.phase) && BUILD.includes(pick.phase))) {
     return { route: { ...pick, effort: task.asked, kept: true, asked: task.asked, why: `you asked for ${task.asked}` }, task }
   }
   const keep = (why: string) => ({
@@ -785,6 +786,7 @@ export function parse(reply: string, config: Config = DEFAULTS): Route | null {
       phase, hard, effort: asked ?? effortFor(phase, hard, false, config),
       // Restating the last answer is light work of its own, not a step of the work under way.
       continues: v.continues === true && v.restate !== true,
+      ...(v.continues === true && v.restate === true ? { restates: true as const } : {}),
       why: asked ? `you asked for ${asked}: ${why}` : why,
       ...(asked ? { asked } : {}), ...(build ? { build } : {}), ...(release ? { release } : {}), ...(faulted ? { faulted } : {}),
       ...(model ? { model } : {}), ...(buildModel ? { buildModel } : {}), ...(testModel ? { testModel } : {}), ...(test ? { test } : {}),
@@ -804,6 +806,7 @@ type Tokens = { input: number; out: number; cacheRead: number; cacheWrite: numbe
 /** Each family's prices by version (major, or major.minor), the newest first. */
 const PRICES: Record<'opus' | 'fable', [string, Tokens][]> = {
   opus: [
+    ['5.6', { input: 4, out: 20, cacheRead: 0.2, cacheWrite: 8 }],
     ['5.5', { input: 4, out: 20, cacheRead: 0.2, cacheWrite: 8 }],
     ['5', { input: 5, out: 25, cacheRead: 0.5, cacheWrite: 10 }],
   ],

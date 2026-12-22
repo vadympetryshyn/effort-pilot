@@ -24,7 +24,7 @@ Compared with leaving effort on `high` all the time, on the author's own turns:
 - **Nothing to switch.** You never type `/effort`; the line above the prompt shows what it picked and why.
 - **Switch models and effort by saying it.** In plain words, typed or dictated, in any language: "switch me to Sonnet at medium", "back to Opus", "plan it on Fable, then implement on Sonnet at high". No `/model`, no `/effort`; a model named for a subagent or in code switches nothing.
 
-<sub>≈ From the author's own sessions with `/effort-pilot report`. Token savings vary with your settings and your work. Not proven yet: fewer turns that fall short. Every setup differs: measure yours.</sub>
+<sub>≈ From the author's own sessions with `/effort-pilot report`. Token savings vary with your settings and your work: Opus 5.5 and 5.6 start at `medium` when you set no effort, so there the pilot saves on questions and spends more on plans. Not proven yet: fewer turns that fall short. Every setup differs: measure yours.</sub>
 
 ## Install
 
@@ -46,7 +46,7 @@ claude plugin install effort-pilot --marketplace vadympetryshyn/effort-pilot
 It is on as soon as it loads: from your next message, the line above the prompt shows `⏵ effort` with the effort it
 picked and why. Nothing to configure — every setting has a default (the terminal install still says its options are
 "not yet set": Claude Code counts any option you have not saved yourself, and the defaults apply). Works on Opus and Fable (Sonnet and Haiku are left to you). Needs a recent
-Claude Code (tested on 2.1.351; keeping the work under way across a resume needs 2.1.333; on Bedrock, Vertex, Foundry or a
+Claude Code (tested on 2.1.354; keeping the work under way across a resume needs 2.1.333; on Bedrock, Vertex, Foundry or a
 gateway, 2.1.347).
 
 **Where it stands aside.** On the newer models (Opus 5.5, Fable 5.1 and later) effort is set per message, and a
@@ -85,7 +85,7 @@ A band above the prompt shows the effort now, how it got there and why. Follow-u
 - 🧭 **Plan mode** runs at `high`; the approved plan is built at `medium`, and a push, merge or deploy you order during that build goes at `high` for its own turn. From Claude Code 2.1.348, approving the plan into auto mode, auto-accepted edits or bypassed permissions puts the build at `medium` from its first step. If you approve each edit by hand, or run an older version, Claude Code keeps the plan's effort until the next message or loaded skill. Want plans on another model? Set `planModeModel` (say `fable`): plan mode runs on it, and the approved plan is built on your session's model again (a model you name in words wins over the setting). If the session itself is on that model (your `/model` choice), the build stays on it, and a toast says so once. The pilot never switches a model you picked with `/model`: a build on one of another family than the first steered model (say Fable, where `opus` comes first) gets a toast once a conversation that says so, with or without a plan before it. Turn on `planModelForPlans` and a plan you ask for outside plan mode ("plan the export", `/create-plan …`) goes on it too: questions and pushback on the plan stay there, and once you say build it, your requests go back on the session's model at the build effort. Each switch costs one request that re-reads the conversation without the prompt cache.
 - 🤖 **Subagents** get their own effort, on the session's model or another one (never below the build effort, `medium` by default). An effort the Agent call names, or `CLAUDE_CODE_SUBAGENT_EFFORT`, is left alone. Your own and plugin agents keep their own effort unless you list them (below). Each subagent's effort is shown: in its description, or in one transcript line at its first request.
 - 🔔 **Background results** and messages from other sessions are read too: one the agent only relays or hands to the next agent goes at the build effort (at `high` while a plan or an analysis is under way); one that reports a failure, a background command's output, or a step in hard work keeps the effort of the work it serves.
-- ✋ **You stay in charge.** `/effort <level>` (typed, or from a picker that runs it) sets the effort for the work under way, as if you named it in words: its follow-ups keep it, a new task goes back to the pilot's pick, and `/effort auto` hands it back now. Switching the model or the effort by hand never turns the pilot off; `/effort-pilot off` does.
+- ✋ **You stay in charge.** `/effort <level>`, its slider, or a shortcut (`Shift+Up`, `Shift+Down`, `Ctrl+X =`, `Ctrl+X -`) sets the effort for the work under way, as if you named it in words: its follow-ups keep it, a new task goes back to the pilot's pick, and `/effort auto` hands it back now. Switching the model or the effort by hand never turns the pilot off; `/effort-pilot off` does.
 - 🔒 **Private.** Nothing leaves your machine but the Haiku call. Your effort setting is changed per message; the model is never changed unless you ask for one or set `planModeModel`, and the prompt cache stays intact (where a switch would rewrite it, Effort Pilot stands aside).
 
 ## Commands

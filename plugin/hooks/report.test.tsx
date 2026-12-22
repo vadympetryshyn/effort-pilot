@@ -255,6 +255,7 @@ describe('the cost of a turn', () => {
     expect(million('claude-fable-5-1')).toBe(8025)
     expect(million('claude-fable-5')).toBe(8100)
     expect(million('claude-opus-5-5')).toBe(3220)
+    expect(million('claude-opus-5-6')).toBe(3220)
     expect(million('claude-opus-5')).toBe(4050)
   })
 

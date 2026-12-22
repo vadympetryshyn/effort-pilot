@@ -281,6 +281,7 @@ function untold() {
  */
 function moveOn($: EngineInterface) {
   handSet = null
+  hand = null
   opening = false
   untold()
   $.ui.status(undefined)
@@ -368,6 +369,8 @@ async function begin($: EngineInterface, text: string, kind: string, handBack = 
   opening = false
   const notice = NOTICE.has(kind)
   turnText = notice ? '' : text
+  freshRead = !notice
+  skillEffort = false
   await update($, blind, () => false)
   await credential($)
   if (!routed(kind) || (await read($, mode)) === 'off') {
@@ -1032,6 +1035,45 @@ async function setByHand($: EngineInterface, l: Effort) {
   if (m === 'auto' && managed(await modelOf($))) $.ui.toast(`Effort Pilot: ${l} for this work, as you set it; a new task goes back to the pilot's pick`)
 }
 
+/**
+ * The session's own effort as the person last left it, on one model in one conversation: a request that comes with
+ * another means they changed it by a way that names no level to a plugin (a keyboard shortcut, the /effort slider, an
+ * app's effort picker). Null until a request shows it.
+ */
+let own: { effort: Effort; model: string; session: string } | null = null
+/** What the person did to the effort since the last request: `moved` it by a key or the slider, or `named` it (/effort <level>, taken in already). */
+let hand: 'moved' | 'named' | null = null
+/** The skill the person typed sets an effort of its own: Claude Code raises that one turn, and no hand moved it. */
+let skillEffort = false
+/** The running turn's message was read after the effort was moved: it is the one the new effort is for. */
+let freshRead = false
+/**
+ * The effort this request shows the person set by hand, or null. A level Claude Code raises for one turn is not one:
+ * a typed skill's own effort, and the xhigh of `ultrathink` (no field marks a raised turn), so an xhigh counts only
+ * after a key or the slider. Nor is a change in the middle of a turn, unless they did it: a skill the agent loads
+ * brings its effort there.
+ */
+function movedTo(e: { effort?: string | number; model: string; index: number }, session: string): Effort | null {
+  const l = level(e.effort)
+  // The skill's effort hides the person's: what they did is read off the next turn.
+  if (!l || skillEffort) return null
+  const known = own?.session === session && sameModel(own.model, e.model) ? own.effort : null
+  const did = hand
+  hand = null
+  if (!did && (e.index > 0 || l === 'xhigh')) return null
+  own = { effort: l, model: e.model, session }
+  if (did === 'named' || known === l) return null
+  return did === 'moved' || known ? l : null
+}
+/** The person moved the effort by a way that named no level: the request at hand shows it, so it is taken in here. */
+async function movedByHand($: EngineInterface, l: Effort) {
+  // The message this turn answers was read after the move: an effort it names itself, or takes back, wins.
+  if (freshRead && (turnPick?.asked || turnPick?.release)) return
+  await setByHand($, l)
+  // Read, so it takes the effort now; one the classifier gave no answer for leaves it to the next message (handPick).
+  if (freshRead && !(await read($, blind))) handSet = null
+}
+
 /** An effort asked for in words is dropped: the rule chooses again for the work under way. */
 async function release($: EngineInterface) {
   const t = await taskNow($)
@@ -1506,6 +1548,8 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     const lv = e.args.trim().toLowerCase()
     const l = EFFORTS.find(x => x === lv)
+    // With no level it opens the slider, which tells no plugin what was picked: the next request shows it (movedTo).
+    hand = lv ? 'named' : 'moved'
     if (l) await setByHand($, l)
     else if (lv === 'auto') {
       handSet = null
@@ -1514,6 +1558,15 @@ export const register: Register = (on, options) => {
     await publish($)
     return result
   }).catch(($, e, next) => next(e))
+
+  // Claude Code's effort shortcuts (Shift+Up, Shift+Down): the key names no level, the next request shows it (movedTo).
+  // Ctrl+X = and Ctrl+X - reach no plugin at all, so there the changed effort alone tells.
+  for (const action of ['chat:increaseEffort', 'chat:decreaseEffort'] as const) {
+    on('ui.key', { component: 'Prompt', action }, ($, e, next) => {
+      hand = 'moved'
+      return next(e)
+    }).catch(($, e, next) => next(e))
+  }
 
   on('command.run', { command: 'model' }, async ($, e, next) => {
     const before = await read($, model)
@@ -1588,6 +1641,7 @@ export const register: Register = (on, options) => {
     if (t && e.skill === t.name) {
       typed = null
       await begin($, commandText(t.text, t.args, e.frontmatter?.description, e.text), t.kind).catch(err => $.ui.log(`effort-pilot: could not route the command: ${String(err)}`))
+      skillEffort = e.frontmatter?.effort !== undefined
       // The command's prompt is what the model reads of this turn's input: a switch's line goes with it.
       lineGiven = !!told
       const extra = await lines($)
@@ -1838,6 +1892,7 @@ export const register: Register = (on, options) => {
     await credential($)
     sessionEffort = e.effort ?? sessionEffort
     sessionModel = e.model
+    const session = await $.session.id()
     const known = await read($, model)
     if (known !== e.model) {
       // The session's own model changed (the person's /model, a fallback): a model asked for in words ends with it.
@@ -1859,6 +1914,9 @@ export const register: Register = (on, options) => {
       // A message typed mid-turn goes with this request: its read applies now, so this request already goes at its effort.
       if (kind && texts.length) await delivered($, kind, texts.join('\n\n'), pre).catch(err => $.ui.log(`effort-pilot: could not read the message typed mid-turn: ${String(err)}`))
     }
+    const moved = movedTo(e, session)
+    if (moved) await movedByHand($, moved)
+    freshRead = false
     // A number is the person's own effort: it goes as they set it.
     const effort = typeof e.effort === 'string' ? await aim($, e.model) : undefined
     // Plan mode's model, or one the person asked for: e.model stays the session's own on every step.
@@ -1869,7 +1927,6 @@ export const register: Register = (on, options) => {
     await shown($, effort, other)
     const asked = alt !== undefined && (await read($, wanted))?.model === alt
     lastModel = goes
-    const session = await $.session.id()
     const began = await $.clock.now()
     let result: TurnStepResult
     try {
