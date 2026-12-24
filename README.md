@@ -46,7 +46,7 @@ claude plugin install effort-pilot --marketplace vadympetryshyn/effort-pilot
 It is on as soon as it loads: from your next message, the line above the prompt shows `⏵ effort` with the effort it
 picked and why. Nothing to configure — every setting has a default (the terminal install still says its options are
 "not yet set": Claude Code counts any option you have not saved yourself, and the defaults apply). Works on Opus and Fable (Sonnet and Haiku are left to you). Needs a recent
-Claude Code (tested on 2.1.356; keeping the work under way across a resume needs 2.1.333; on Bedrock, Vertex, Foundry or a
+Claude Code (tested on 2.1.357; keeping the work under way across a resume needs 2.1.333; on Bedrock, Vertex, Foundry or a
 gateway, 2.1.347).
 
 **Where it stands aside.** On the newer models (Opus 5.5, Fable 5.1 and later) effort is set per message, and a
