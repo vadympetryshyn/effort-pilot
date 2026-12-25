@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.5] — 2026-12-25
+
+- A skill that only gets the agent ready no longer starts the build of a plan. Asked in one message to plan and then build, the agent often loads such a skill first: one that makes a git worktree or a branch, starts a dev environment, or explains a tool, a workflow or the project's conventions. That was read as carrying the plan out, so the review and the planning still to come ran at the build effort (`medium`) instead of `high`. Now the work moves to the build effort only when a loaded skill builds something of the plan. The new words go to the classifier only with a skill the agent loads during such a plan; every message, brief and notification is read exactly as before.
+- Tested on Claude Code 2.1.358.
+
 ## [1.21.4] — 2026-12-22
 
 - An effort you change with a shortcut (`Shift+Up`, `Shift+Down`, `Ctrl+X =`, `Ctrl+X -`) or in the `/effort` slider is now kept. Only a level typed after `/effort` was taken as yours: after a shortcut, Claude Code showed the new level while the pilot went on sending its own pick. Now it works as `/effort <level>` does: the work under way and its follow-ups go at your level, and a new task goes back to the pilot's pick. An effort Claude Code raises for one turn (`ultrathink`, a skill's own effort) is not taken for yours. A `Ctrl+X` shortcut reaches no plugin, so it is seen from the change itself: not before a session's first message, not in the middle of a turn, and not when it lands on `xhigh`; `Shift+Up` and the slider work there too.

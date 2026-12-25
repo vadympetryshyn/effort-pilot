@@ -4,7 +4,7 @@ import { test } from './testkit'
 import type { Engine } from 'claude-code/testing'
 
 import type { Route, Task } from '../types'
-import { DEFAULTS, forSkill, forTalkSkill, isTalk, skillPrompt } from './route'
+import { DEFAULTS, forSkill, forTalkSkill, isTalk, SKILL_LINE, skillPrompt } from './route'
 
 // Two turns that ran at the wrong effort. A defect reported only as questions ("what is this? did you even test it?")
 // on a first turn reads as chat. A plan and its build in one message ("plan it all, then implement"): no new message
@@ -238,6 +238,13 @@ describe('forSkill', () => {
     expect(p).toContain('step 2')
     expect(p).toContain('plan it, then build it')
     expect(skillPrompt('brainstorming', '', plan)).toContain('brainstorming (no arguments)')
+  })
+  test('a skill that only gets ready for the plan is told apart from its build, in the line a skill during a plan carries', () => {
+    const p = skillPrompt('using-git-worktrees', 'csv-export: plan it, then build it', plan)
+    expect(p).toContain(SKILL_LINE)
+    expect(SKILL_LINE).toContain('Getting ready is never implement')
+    // On a turn read as talk the skill goes with its own line: getting ready is judged there with the message.
+    expect(skillPrompt('using-git-worktrees', '', null, 'did it work?')).not.toContain('Getting ready')
   })
 })
 
