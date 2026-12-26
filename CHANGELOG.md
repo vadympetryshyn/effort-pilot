@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.6] — 2026-12-26
+
+- What you ask for under a long paste now reaches the classifier. It read only the first 4,000 characters of a message, so with a long log, review or document pasted first and the ask typed under it, the pilot never saw the ask: "check each of these findings" under a pasted review ran at `low`, and "at max effort" there was lost. A longer message is now read by its first 2,000 and its last 2,000 characters, so an ask above the paste or under it counts. A message of up to 4,000 characters, notifications and subagent briefs are read exactly as before.
+- Tested on Claude Code 2.1.358.
+
 ## [1.21.5] — 2026-12-25
 
 - A skill that only gets the agent ready no longer starts the build of a plan. Asked in one message to plan and then build, the agent often loads such a skill first: one that makes a git worktree or a branch, starts a dev environment, or explains a tool, a workflow or the project's conventions. That was read as carrying the plan out, so the review and the planning still to come ran at the build effort (`medium`) instead of `high`. Now the work moves to the build effort only when a loaded skill builds something of the plan. The new words go to the classifier only with a skill the agent loads during such a plan; every message, brief and notification is read exactly as before.

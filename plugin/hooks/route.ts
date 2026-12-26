@@ -281,6 +281,18 @@ export const flagOn = (v: string | undefined) => {
   return x !== '' && x !== '0' && x !== 'false'
 }
 
+/** How much of a message the classifier reads, in characters. */
+const MESSAGE_TEXT = 4000
+/**
+ * A person's message as the classifier reads it: whole, or, past MESSAGE_TEXT, its start and its end. What the person
+ * asks for often stands under what they paste (a log, a review, a document): read from the start alone, "check each of
+ * these findings" under a long review was never seen, and the turn ran at the talk effort. Never cut through the middle
+ * of a character.
+ */
+export const messageText = (text: string) =>
+  text.length <= MESSAGE_TEXT ? text
+    : `${text.slice(0, MESSAGE_TEXT / 2).replace(/[\uD800-\uDBFF]$/, '')}\n[… the middle of a long message is left out …]\n${text.slice(-MESSAGE_TEXT / 2).replace(/^[\uDC00-\uDFFF]/, '')}`
+
 export function prompt(text: string, task: Task | null, previous: Route | null, lastAnswer: string, notice = false, midTurn = false, noUltrathink = false) {
   return [
     OTHER_TOOL_LINE,
@@ -293,7 +305,7 @@ export function prompt(text: string, task: Task | null, previous: Route | null, 
     notice ? '' : lookLine(text),
     !notice && task?.fromPlan && BUILD.includes(task.phase) ? PLAN_BUILD_LINE : '',
     noUltrathink ? NO_ULTRATHINK_LINE : '',
-    `The ${notice ? 'notification' : "person's new message"}:\n"""\n${text.slice(0, 4000)}\n"""`,
+    `The ${notice ? 'notification' : "person's new message"}:\n"""\n${notice ? text.slice(0, MESSAGE_TEXT) : messageText(text)}\n"""`,
     'Do not answer the message: classify it. Reply with the JSON object only.',
   ].filter(Boolean).join('\n\n')
 }

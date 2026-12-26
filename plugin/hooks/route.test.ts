@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 
 import type { Route, Spend, Task, TurnRecord } from '../types'
-import { afterPlan, agreed, atLeast, BARE_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, FEW_LINE, flagOn, forAgent, forNotice, LOOK_LINE, managed, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
+import { afterPlan, agreed, atLeast, BARE_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, FEW_LINE, flagOn, forAgent, forNotice, LOOK_LINE, managed, messageText, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
 import type { Step } from './route'
 
 const route = (phase: Route['phase'], effort: Route['effort'], extra: Partial<Route> = {}): Route => ({ phase, hard: false, effort, why: 'w', ...extra })
@@ -697,6 +697,38 @@ describe('fell short', () => {
   test('an aborted turn fell short', () => {
     const [c, d] = [at(1, 'person', { reason: 'aborted' }), at(2, 'notification')]
     expect(short([c, d]).get(c)).toBe(true)
+  })
+})
+
+describe('a long message', () => {
+  const paste = (n: number) => 'worker log line\n'.repeat(Math.ceil(n / 16)).slice(0, n)
+  test('an ask typed under a long paste reaches the classifier, and so does one above it', () => {
+    const under = prompt(`${paste(7500)}\nCheck each of these findings, at max effort.`, null, null, '')
+    expect(under).toContain('Check each of these findings, at max effort.')
+    expect(under).toContain('the middle of a long message is left out')
+    expect(prompt(`Why does this fail?\n${paste(7500)}`, null, null, '')).toContain('Why does this fail?')
+  })
+  test('it is read by its start and its end, no longer than before but for the mark between them', () => {
+    const text = `${'a'.repeat(3000)}${'b'.repeat(3000)}${'c'.repeat(3000)}`
+    const read = messageText(text)
+    expect(read.startsWith('a'.repeat(2000))).toBe(true)
+    expect(read.endsWith('c'.repeat(2000))).toBe(true)
+    expect(read).not.toContain('b')
+    expect(read.length).toBeLessThan(4100)
+  })
+  test('a message of 4000 characters or less is read whole, as before', () => {
+    const text = paste(4000)
+    expect(messageText(text)).toBe(text)
+    expect(prompt(text, null, null, '')).not.toContain('is left out')
+  })
+  test('a character at the cut is never split', () => {
+    const read = messageText(`a${'😀'.repeat(3000)}b`)
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(read)).toBe(false)
+  })
+  test('a notification is read from its start, as before', () => {
+    const read = prompt(`${paste(7500)}THE END`, null, null, '', true)
+    expect(read).not.toContain('THE END')
+    expect(read).not.toContain('is left out')
   })
 })
 
