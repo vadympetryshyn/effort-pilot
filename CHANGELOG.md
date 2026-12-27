@@ -2,6 +2,10 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.7] — 2026-12-27
+
+- An order that ends a plan's work and can't be taken back now goes at `high` (your hard-build effort) for its own turn. Ask for a plan and its build in one message, and the agent may do both in one turn and end with "Merge and deploy to production?". Your "go" was then taken for the go-ahead to build the plan, so the merge and the deploy ran at `medium`, against the README's push/merge/deploy row. Now such a message gets a second question to the classifier: does it order the plan built, or a push, a merge, a deploy or release, a delete, a change to production data, or spending money? Building the plan stays at `medium`, and so does the work after that turn. The second question is asked only while a plan is the work under way, and only of a message read as a hard build or as a word to go on; every message's first read is exactly as before. A build effort you named for the plan still wins.
+
 ## [1.21.6] — 2026-12-26
 
 - What you ask for under a long paste now reaches the classifier. It read only the first 4,000 characters of a message, so with a long log, review or document pasted first and the ask typed under it, the pilot never saw the ask: "check each of these findings" under a pasted review ran at `low`, and "at max effort" there was lost. A longer message is now read by its first 2,000 and its last 2,000 characters, so an ask above the paste or under it counts. A message of up to 4,000 characters, notifications and subagent briefs are read exactly as before.

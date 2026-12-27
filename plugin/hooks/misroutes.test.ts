@@ -4,13 +4,14 @@ import { test } from './testkit'
 import type { Engine } from 'claude-code/testing'
 
 import type { Route, Task } from '../types'
-import { DEFAULTS, forSkill, forTalkSkill, isTalk, SKILL_LINE, skillPrompt } from './route'
+import { carry, DEFAULTS, forSkill, forTalkSkill, isTalk, mayOrder, ordered, PLAN_ORDER_LINE, SKILL_LINE, skillPrompt } from './route'
 
 // Two turns that ran at the wrong effort. A defect reported only as questions ("what is this? did you even test it?")
 // on a first turn reads as chat. A plan and its build in one message ("plan it all, then implement"): no new message
 // comes when the agent moves on from planning to carrying the plan out, so a skill the main loop loads during a plan is
 // read. A message that reads as talk though the agent answers it with real work ("did you run the checks? it should all
-// look good"): the skill it loads tells, and is read too.
+// look good"): the skill it loads tells, and is read too. An order that ends a plan's work ("go" after "merge and
+// deploy?"): the plan's build reads as hard too, so a second read tells the two apart.
 
 type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
 const usage = (): Usage => ({ input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
@@ -190,6 +191,56 @@ describe('a skill the agent loads during a plan', () => {
     expect(seen.prompts).toHaveLength(2)
     expect(seen.models).toEqual([FABLE, SESSION])
     expect(seen.sent).toEqual(['max', 'medium'])
+  })
+})
+
+describe('an order at the end of a plan\'s work', () => {
+  const hard = (phase: string, hard = true) => reply(phase, true, 'merge and deploy').replace('"hard":false', `"hard":${hard}`)
+
+  test('one that cannot be taken back goes at the hard-build effort for its turn, and the next step at the build\'s', async ($, on) => {
+    const seen = engine(on, [PLAN, hard('implement'), hard('implement'), reply('implement', true, 'add a header row')])
+    await turn($, PLAN_IT)
+    await turn($, 'go')
+    await turn($, 'Also add a header row.')
+    expect(seen.sent).toEqual(['high', 'high', 'medium'])
+    expect(seen.prompts).toHaveLength(4)
+    expect(seen.prompts.map(p => p.includes(PLAN_ORDER_LINE))).toEqual([false, false, true, false])
+  })
+  test('building the plan stays at the build effort, though it reads as hard at first', async ($, on) => {
+    const seen = engine(on, [PLAN, hard('implement'), hard('implement', false)])
+    await turn($, PLAN_IT)
+    await turn($, 'go')
+    expect(seen.sent).toEqual(['high', 'medium'])
+  })
+  test('a second read that fails leaves the first one\'s effort', async ($, on) => {
+    const seen = engine(on, [PLAN, hard('implement'), FAIL])
+    await turn($, PLAN_IT)
+    await turn($, 'go')
+    expect(seen.sent).toEqual(['high', 'medium'])
+  })
+  test('a question about the plan is read once', async ($, on) => {
+    const seen = engine(on, [PLAN, reply('chat', true, 'a question')])
+    await turn($, PLAN_IT)
+    await turn($, 'Why a separate table?')
+    expect(seen.prompts).toHaveLength(2)
+  })
+  test('ordered: a word to go on becomes the order; mayOrder: only under a plan with no build effort asked, and not pushback or an asked level', () => {
+    const plan: Task = { phase: 'plan', hard: false, effort: 'high', text: PLAN_IT }
+    const go: Route = { phase: 'trivial', hard: false, effort: 'low', continues: false, why: 'go' }
+    const order: Route = { phase: 'implement', hard: true, effort: 'high', continues: true, asked: 'max', why: 'deploy' }
+    const r = ordered(go, order)
+    expect(r).toEqual({ phase: 'implement', hard: true, effort: 'high', continues: true, final: true, why: 'deploy' })
+    expect(ordered(go, { ...order, hard: false })).toBe(go)
+    expect(ordered(go, null)).toBe(go)
+    const after = carry(plan, r, 'go')
+    expect(after.route.effort).toBe('high')
+    expect(after.task).toEqual(expect.objectContaining({ phase: 'implement', effort: 'medium', fromPlan: true }))
+    expect(carry(plan, r, 'go', { ...DEFAULTS, hardBuild: 'medium' }).route.effort).toBe('medium')
+    expect(mayOrder(plan, go)).toBe(true)
+    expect(mayOrder({ ...plan, build: 'medium' }, go)).toBe(false)
+    expect(mayOrder({ ...plan, phase: 'implement', fromPlan: true }, go)).toBe(false)
+    expect(mayOrder(plan, { ...go, phase: 'fix', hard: true, continues: true, faulted: true })).toBe(false)
+    expect(mayOrder(plan, { ...go, asked: 'low' })).toBe(false)
   })
 })
 

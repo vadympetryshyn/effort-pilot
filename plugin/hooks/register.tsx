@@ -4,7 +4,7 @@ import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 import type { AgentRun, Config, Effort, Mode, Route, Spend, Tally, Task, TurnRecord, Who } from '../types'
 import {
   afterPlan, agreed, approvalSwitches, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, EFFORTS, flagOn, forAgent, forNotice, forSkill, forTalkSkill, fromBrief, isTalk, listedAgent, managed as managedBy, modelId, versionOf,
-  midTurn, noticeOf, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest, withImage,
+  mayOrder, midTurn, noticeOf, ordered, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest, withImage,
 } from './route'
 import type { Aside, Step } from './route'
 import { board as drawBoard, PANE, PANE_TITLE } from './board'
@@ -947,11 +947,17 @@ async function noUltrathink($: EngineInterface) {
 
 /** count: false for /effort-pilot classify, a test the person runs by hand. */
 async function classify($: EngineInterface, text: string, count = true, notice = false, midTurn = false): Promise<Route | null> {
-  const said = prompt(text, await taskNow($), await read($, route), await read($, lastAnswer), notice, midTurn, await noUltrathink($))
+  const task = await taskNow($)
+  const words = [text, task, await read($, route), await read($, lastAnswer), notice, midTurn, await noUltrathink($)] as const
+  const said = prompt(...words)
   const { route: r, took } = await ask($, said, count)
   if (!r?.asked && !r?.build && !r?.release && !r?.model && !r?.buildModel && !r?.testModel && !r?.test) {
-    await update($, latency, () => took)
-    return r
+    // An order that may not be taken back, at the end of a plan's work: one more read tells it from the plan's build.
+    // Plan mode carries nothing out, and a message typed mid-turn changes no effort when it continues the work.
+    const second = r && !notice && !midTurn && mayOrder(task, r) && !(await read($, planMode))
+      ? await ask($, prompt(...words, true), count).catch(() => ({ route: null, took: 0 })) : null
+    await update($, latency, () => took + (second?.took ?? 0))
+    return r && second ? ordered(r, second.route, config) : r
   }
   // A level read as asked holds for the whole work: read it again and keep only what both reads name. A model is read
   // again too: one read now and then misses the plan's model beside its build model.

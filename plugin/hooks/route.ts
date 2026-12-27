@@ -228,6 +228,14 @@ const MID_LINE = 'The person typed this message while the agent was still workin
  */
 export const PLAN_BUILD_LINE = 'The work under way carries out a plan the person approved: the plan already did the hard thinking. In it, hard is true only when this message orders something that cannot be taken back: a push, a merge, a deploy or release, a delete, a change to production data, or spending money. A requirement or change added to the build, however many files it touches, is hard false.'
 
+/**
+ * The second question about a message that ends a plan's work (mayOrder): does it order something that cannot be taken
+ * back? Every plan's build reads as hard in the first read, so carry() drops hard there, and "go" after "merge and
+ * deploy?" went out at the build effort. Asked on its own, never in the first read: there the same words moved
+ * unrelated follow-ups to a plan (a remark on an icon read as an analysis).
+ */
+export const PLAN_ORDER_LINE = 'The work under way began with a plan. An order to build or carry out that plan is implement with hard false, however big the build: the plan already did the hard thinking. hard is true only when this message orders something that cannot be taken back: a push, a merge, a deploy or release, a delete, a change to production data, or spending money. A short yes to the agent\'s question orders what the agent asked to do.'
+
 /** asked and build are the agent's own levels: one set for another AI tool or agent is that tool's setting. */
 const OTHER_TOOL_LINE = 'A level set for another AI tool, model or agent to work at (Codex, GPT, Gemini, a subagent, a scheduled job: "let Codex write the articles with GPT on high effort") is that tool\'s setting: neither asked nor build.'
 
@@ -293,7 +301,7 @@ export const messageText = (text: string) =>
   text.length <= MESSAGE_TEXT ? text
     : `${text.slice(0, MESSAGE_TEXT / 2).replace(/[\uD800-\uDBFF]$/, '')}\n[… the middle of a long message is left out …]\n${text.slice(-MESSAGE_TEXT / 2).replace(/^[\uDC00-\uDFFF]/, '')}`
 
-export function prompt(text: string, task: Task | null, previous: Route | null, lastAnswer: string, notice = false, midTurn = false, noUltrathink = false) {
+export function prompt(text: string, task: Task | null, previous: Route | null, lastAnswer: string, notice = false, midTurn = false, noUltrathink = false, order = false) {
   return [
     OTHER_TOOL_LINE,
     notice ? '' : MODEL_LINE,
@@ -304,6 +312,7 @@ export function prompt(text: string, task: Task | null, previous: Route | null, 
     midTurn ? MID_LINE : '',
     notice ? '' : lookLine(text),
     !notice && task?.fromPlan && BUILD.includes(task.phase) ? PLAN_BUILD_LINE : '',
+    order ? PLAN_ORDER_LINE : '',
     noUltrathink ? NO_ULTRATHINK_LINE : '',
     `The ${notice ? 'notification' : "person's new message"}:\n"""\n${notice ? text.slice(0, MESSAGE_TEXT) : messageText(text)}\n"""`,
     'Do not answer the message: classify it. Reply with the JSON object only.',
@@ -519,7 +528,16 @@ export function carry(task: Task | null, pick: Route, text: string, config: Conf
       why: `${pick.why} (carrying out the plan: ${task.build || model ? 'as you asked' : effort})`,
     }
     const { buildModel: _m, ...rest } = fresh
-    return { route: built, task: { ...rest, hard: false, effort, asked: task.build, fromPlan: true, ...testStage(pick, task) } }
+    const carried: Task = { ...rest, hard: false, effort, asked: task.build, fromPlan: true, ...testStage(pick, task) }
+    // An order that cannot be taken back ends the plan's work ("go" after "merge and deploy?"): the hard-build effort for
+    // its own turn, as during the build of a plan below; a build effort the person asked for stands.
+    // Was: c7deafa (1.20.8) raised such an order only once the build was the work under way. A plan and its build done
+    // in one turn leave the plan there, and the order that ended it went out at medium.
+    const once = effortFor(pick.phase, true, false, config)
+    if (pick.final && !task.build && RANK[once] > RANK[effort]) {
+      return { route: { ...built, hard: true, effort: once, why: `${pick.why} (can't be taken back: ${once} for this turn)` }, task: carried }
+    }
+    return { route: built, task: carried }
   }
   // Building what an analysis worked out is the same work: a test stage it holds stays.
   if (THINK.includes(task.phase) && BUILD.includes(pick.phase)) return { route: pick, task: { ...fresh, ...testStage(pick, task) } }
@@ -667,6 +685,23 @@ export function agreed(first: Route, second: Route | null, config: Config = DEFA
     ...(models.testModel ? { testModel: models.testModel } : {}),
   }
 }
+/**
+ * The message may order something that cannot be taken back while a plan is the work under way: it reads as a hard build
+ * of that plan, or as a word to go on. A second read tells (PLAN_ORDER_LINE). One that names a level or says the work
+ * fell short has its own rule.
+ */
+export const mayOrder = (task: Task | null, pick: Route | null) =>
+  task?.phase === 'plan' && !task.build && !!pick && !pick.asked && !pick.faulted && !pick.release
+  && (pick.phase === 'trivial' || (BUILD.includes(pick.phase) && pick.hard && !!pick.continues))
+
+/** The first read with what the second one says: an order that cannot be taken back, or the first read as it was. */
+export function ordered(pick: Route, second: Route | null, config: Config = DEFAULTS): Route {
+  if (!second || !BUILD.includes(second.phase) || !second.hard) return pick
+  const { phase, why } = second
+  const { restates: _r, ...rest } = pick
+  return { ...rest, phase, hard: true, effort: effortFor(phase, true, false, config), continues: true, final: true, why }
+}
+
 /** Two reads split on a model: one names it, the other none. agreed() takes a third read then. */
 export const modelsSplit = (first: Route, second: Route | null) =>
   !!second && (!first.model !== !second.model || !first.buildModel !== !second.buildModel || !first.testModel !== !second.testModel)

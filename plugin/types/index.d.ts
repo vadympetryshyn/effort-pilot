@@ -48,6 +48,8 @@ export type Route = {
   release?: boolean
   /** The message says the agent's last work fell short: wrong, broken, incomplete or misunderstood. */
   faulted?: boolean
+  /** At the end of a plan's work: a second read says the message orders something that cannot be taken back (ordered). */
+  final?: true
 }
 
 /** The work under way: what started it and the effort it set; follow-ups keep it. */
