@@ -3,8 +3,8 @@ import type { EngineInterface, Register, TurnStepResult } from 'claude-code'
 
 import type { AgentRun, Config, Effort, Mode, Route, Spend, Tally, Task, TurnRecord, Who } from '../types'
 import {
-  afterPlan, agreed, approvalSwitches, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, EFFORTS, flagOn, forAgent, forNotice, forSkill, forTalkSkill, fromBrief, isTalk, listedAgent, managed as managedBy, modelId, versionOf,
-  mayOrder, midTurn, noticeOf, ordered, parse, parseRecords, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest, withImage,
+  afterPlan, agreed, approvalSwitches, asideText, isModel, briefPrompt, cacheRewritten, commandText, unasked, carry, configFrom, DEFAULTS, DIG_LINE, dug, EFFORTS, flagOn, forAgent, forNotice, forSkill, forTalkSkill, fromBrief, isTalk, listedAgent, managed as managedBy, modelId, versionOf,
+  mayDig, mayOrder, midTurn, noticeOf, ordered, parse, parseRecords, PLAN_ORDER_LINE, prompt, promptOf, recentOf, report, reportData, sameModel, seedPrompt, SHORT, shortModel, skillPrompt, modelsSplit, SYSTEM, taskOf, taskText, testStage, wholeRequest, withImage,
 } from './route'
 import type { Aside, Step } from './route'
 import { board as drawBoard, PANE, PANE_TITLE } from './board'
@@ -953,11 +953,13 @@ async function classify($: EngineInterface, text: string, count = true, notice =
   const { route: r, took } = await ask($, said, count)
   if (!r?.asked && !r?.build && !r?.release && !r?.model && !r?.buildModel && !r?.testModel && !r?.test) {
     // An order that may not be taken back, at the end of a plan's work: one more read tells it from the plan's build.
-    // Plan mode carries nothing out, and a message typed mid-turn changes no effort when it continues the work.
-    const second = r && !notice && !midTurn && mayOrder(task, r) && !(await read($, planMode))
-      ? await ask($, prompt(...words, true), count).catch(() => ({ route: null, took: 0 })) : null
+    // A first message read as talk: one more read tells a fact to look up from something to find out. Plan mode carries
+    // nothing out and thinks at the plan effort, and a message typed mid-turn changes no effort when it continues the work.
+    const line = !r || notice || midTurn || (await read($, planMode)) ? ''
+      : mayOrder(task, r) ? PLAN_ORDER_LINE : mayDig(task, r, words[3], config) ? DIG_LINE : ''
+    const second = line ? await ask($, prompt(...words, line), count).catch(() => ({ route: null, took: 0 })) : null
     await update($, latency, () => took + (second?.took ?? 0))
-    return r && second ? ordered(r, second.route, config) : r
+    return r && second ? (line === DIG_LINE ? dug : ordered)(r, second.route, config) : r
   }
   // A level read as asked holds for the whole work: read it again and keep only what both reads name. A model is read
   // again too: one read now and then misses the plan's model beside its build model.

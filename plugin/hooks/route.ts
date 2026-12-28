@@ -236,6 +236,15 @@ export const PLAN_BUILD_LINE = 'The work under way carries out a plan the person
  */
 export const PLAN_ORDER_LINE = 'The work under way began with a plan. An order to build or carry out that plan is implement with hard false, however big the build: the plan already did the hard thinking. hard is true only when this message orders something that cannot be taken back: a push, a merge, a deploy or release, a delete, a change to production data, or spending money. A short yes to the agent\'s question orders what the agent asked to do.'
 
+/**
+ * The second question about a first message read as talk (mayDig): is it a fact to look up, or something to find out and
+ * judge? With no answer before it, such a message is no question about the agent's work, yet in casual words ("nothing
+ * seems to work, are you watching it?", "did it get any faster?") it read as one, and the agent dug at the talk effort.
+ * Asked on its own, never in the first read: each wording tried there moved levels and models named in other first
+ * messages.
+ */
+export const DIG_LINE = 'This message opens the session. Would two careful people looking at the same records give the same one-line answer at once? Then it is chat: a fact to look up (a value, a name, a date, a count, whether something was done), plain knowledge, what something is or does, a matter of taste, small talk. Would they have to dig and then judge? Then it is analyze: what went wrong, whether something works or helped, whether to do or buy something, what to recommend, a complaint that things do not move.'
+
 /** asked and build are the agent's own levels: one set for another AI tool or agent is that tool's setting. */
 const OTHER_TOOL_LINE = 'A level set for another AI tool, model or agent to work at (Codex, GPT, Gemini, a subagent, a scheduled job: "let Codex write the articles with GPT on high effort") is that tool\'s setting: neither asked nor build.'
 
@@ -301,7 +310,7 @@ export const messageText = (text: string) =>
   text.length <= MESSAGE_TEXT ? text
     : `${text.slice(0, MESSAGE_TEXT / 2).replace(/[\uD800-\uDBFF]$/, '')}\n[… the middle of a long message is left out …]\n${text.slice(-MESSAGE_TEXT / 2).replace(/^[\uDC00-\uDFFF]/, '')}`
 
-export function prompt(text: string, task: Task | null, previous: Route | null, lastAnswer: string, notice = false, midTurn = false, noUltrathink = false, order = false) {
+export function prompt(text: string, task: Task | null, previous: Route | null, lastAnswer: string, notice = false, midTurn = false, noUltrathink = false, second = '') {
   return [
     OTHER_TOOL_LINE,
     notice ? '' : MODEL_LINE,
@@ -312,7 +321,7 @@ export function prompt(text: string, task: Task | null, previous: Route | null, 
     midTurn ? MID_LINE : '',
     notice ? '' : lookLine(text),
     !notice && task?.fromPlan && BUILD.includes(task.phase) ? PLAN_BUILD_LINE : '',
-    order ? PLAN_ORDER_LINE : '',
+    second,
     noUltrathink ? NO_ULTRATHINK_LINE : '',
     `The ${notice ? 'notification' : "person's new message"}:\n"""\n${notice ? text.slice(0, MESSAGE_TEXT) : messageText(text)}\n"""`,
     'Do not answer the message: classify it. Reply with the JSON object only.',
@@ -700,6 +709,21 @@ export function ordered(pick: Route, second: Route | null, config: Config = DEFA
   const { phase, why } = second
   const { restates: _r, ...rest } = pick
   return { ...rest, phase, hard: true, effort: effortFor(phase, true, false, config), continues: true, final: true, why }
+}
+
+/**
+ * A conversation's first message read as talk may ask for something the agent has to find out: a second read tells
+ * (DIG_LINE). One that says the work fell short has its own rule (carry), one that names a level or a model is read
+ * again as it is, and where the settings give an analysis no more than talk there is nothing to tell apart.
+ */
+export const mayDig = (task: Task | null, pick: Route | null, answer: string, config: Config = DEFAULTS) =>
+  !task && !answer.trim() && pick?.phase === 'chat' && !pick.asked && !pick.faulted && !pick.release && RANK[config.analyze] > RANK[config.talk]
+
+/** The first read with what the second one says: an analysis, or the first read as it was. */
+export function dug(pick: Route, second: Route | null, config: Config = DEFAULTS): Route {
+  if (second?.phase !== 'analyze') return pick
+  const why = second.asked ? second.why.replace(`you asked for ${second.asked}: `, '') : second.why
+  return { ...pick, phase: 'analyze', hard: false, effort: effortFor('analyze', false, false, config), why }
 }
 
 /** Two reads split on a model: one names it, the other none. agreed() takes a third read then. */

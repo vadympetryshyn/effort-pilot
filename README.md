@@ -68,7 +68,7 @@ Before each turn a small, fast model (Haiku, ≈ $0.0004 a turn) reads your mess
 | You… | Phase | Effort |
 |---|---|---|
 | ask for a plan, or use plan mode | plan | `high` |
-| ask a hard question, investigate a bug, ask what happened at a link or in a screenshot | analyze | `high` |
+| ask a hard question, investigate a bug, ask what happened at a link or in a screenshot, or open with something to find out ("did it get any faster?") | analyze | `high` |
 | ask to build or fix something | implement / fix | `medium` (`high` when hard) |
 | approve a plan | implement | `medium` — the thinking went into the plan |
 | ask to commit, run a command or the tests | implement | `medium` |

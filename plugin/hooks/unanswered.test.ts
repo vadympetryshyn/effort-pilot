@@ -3,6 +3,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 import type { Engine } from 'claude-code/testing'
 
+import { DIG_LINE } from './route'
 import { DAY, slotFile } from './store'
 
 // A turn the classifier gives no answer for (a timeout, an outage) runs at the person's own effort, not at the effort
@@ -17,7 +18,8 @@ const pick = (phase: string, continues = false) => JSON.stringify({ phase, hard:
 
 /**
  * A session on a managed model, interactive unless said; the classifier answers each call from `replies`, in turn
- * (null: no answer; 'throw': the call fails).
+ * (null: no answer; 'throw': the call fails). A first message read as talk is read again (DIG_LINE): still talk, and none
+ * of the replies.
  */
 async function session($: Engine, on: On, replies: (string | null)[], isInteractive = true) {
   const seen = { calls: 0, sent: [] as unknown[], published: [] as unknown[], effective: undefined as unknown, status: [] as string[], files: new Map<string, string>() }
@@ -35,7 +37,8 @@ async function session($: Engine, on: On, replies: (string | null)[], isInteract
     return { value: undefined }
   })
   on('fs.list', () => ({ value: [] }))
-  on('model.complete', () => {
+  on('model.complete', (_$, e) => {
+    if (e.prompt.includes(DIG_LINE)) return { value: { isAnswered: true, text: pick('chat'), usage } }
     const reply = seen.calls < replies.length ? replies[seen.calls] : replies.at(-1)
     seen.calls++
     if (reply === 'throw') throw new Error('classifier unreachable')

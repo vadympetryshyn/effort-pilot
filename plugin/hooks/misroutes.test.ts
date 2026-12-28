@@ -4,14 +4,15 @@ import { test } from './testkit'
 import type { Engine } from 'claude-code/testing'
 
 import type { Route, Task } from '../types'
-import { carry, DEFAULTS, forSkill, forTalkSkill, isTalk, mayOrder, ordered, PLAN_ORDER_LINE, SKILL_LINE, skillPrompt } from './route'
+import { carry, DEFAULTS, DIG_LINE, dug, forSkill, forTalkSkill, isTalk, mayDig, mayOrder, ordered, PLAN_ORDER_LINE, SKILL_LINE, skillPrompt } from './route'
 
 // Two turns that ran at the wrong effort. A defect reported only as questions ("what is this? did you even test it?")
 // on a first turn reads as chat. A plan and its build in one message ("plan it all, then implement"): no new message
 // comes when the agent moves on from planning to carrying the plan out, so a skill the main loop loads during a plan is
 // read. A message that reads as talk though the agent answers it with real work ("did you run the checks? it should all
 // look good"): the skill it loads tells, and is read too. An order that ends a plan's work ("go" after "merge and
-// deploy?"): the plan's build reads as hard too, so a second read tells the two apart.
+// deploy?"): the plan's build reads as hard too, so a second read tells the two apart. A first message that asks the agent
+// to find something out in casual words ("did it get any faster?"): read as talk, so a second read tells it from a lookup.
 
 type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
 const usage = (): Usage => ({ input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
@@ -21,6 +22,7 @@ const BUILD = reply('implement', false, 'add the export button')
 const CARRY = reply('implement', true, 'the skill carries out the plan')
 const REVIEW = reply('plan', true, 'the skill reviews the plan')
 const RESEARCH = reply('analyze', true, 'the skill researches a library')
+const LOOKUP = reply('chat', false, 'one fact to look up')
 /** A classifier call that fails (a timeout, an outage). */
 const FAIL = 'FAIL'
 const SESSION = 'claude-opus-5-5'
@@ -29,8 +31,9 @@ const ON = { planModeModel: FABLE, planModelForPlans: true }
 const PLANNING = `Effort Pilot: planning on ${FABLE} at high (the plan-mode model, set for plans too); back on the session's model (${SESSION}) when building starts.`
 const BACK = `Effort Pilot: back on the session's model (${SESSION}) at medium for the build.`
 
-function engine(on: On, reply: string[]) {
-  const seen = { models: [] as string[], sent: [] as unknown[], added: [] as string[], status: [] as string[], toasts: [] as string[], prompts: [] as string[] }
+/** dig: what the second read of a first message read as talk (DIG_LINE) answers; it takes none of the replies. */
+function engine(on: On, reply: string[], dig = LOOKUP) {
+  const seen = { digs: [] as string[], models: [] as string[], sent: [] as unknown[], added: [] as string[], status: [] as string[], toasts: [] as string[], prompts: [] as string[] }
   const replies = [...reply]
   const answer = () => (replies.length > 1 ? replies.shift()! : replies[0]!)
   on('command.register', () => ({ value: { command: 'effort-pilot' } }))
@@ -39,8 +42,9 @@ function engine(on: On, reply: string[]) {
   on('session.messages', () => ({ value: [] }))
   on('clock.now', () => ({ value: 0 }))
   on('model.complete', (_$, e) => {
-    seen.prompts.push(e.prompt)
-    const text = answer()
+    const second = e.prompt.includes(DIG_LINE)
+    ;(second ? seen.digs : seen.prompts).push(e.prompt)
+    const text = second ? dig : answer()
     if (text === FAIL) throw new Error('timed out')
     return { value: { isAnswered: true, text, usage: usage() } }
   })
@@ -191,6 +195,62 @@ describe('a skill the agent loads during a plan', () => {
     expect(seen.prompts).toHaveLength(2)
     expect(seen.models).toEqual([FABLE, SESSION])
     expect(seen.sent).toEqual(['max', 'medium'])
+  })
+})
+
+describe('a first message read as talk', () => {
+  const CASUAL = 'We moved the search index last week, did it get any faster?'
+  const FIND = reply('analyze', false, 'compare the times and judge')
+
+  test('that asks for something to find out goes at the analyze effort, and is the work under way', async ($, on) => {
+    const seen = engine(on, [LOOKUP, reply('trivial', true, 'a word to go on')], FIND)
+    await turn($, CASUAL)
+    await turn($, 'ok, go on')
+    expect(seen.sent).toEqual(['high', 'high'])
+    expect(seen.digs).toHaveLength(1)
+    expect(seen.digs[0]).toContain(CASUAL)
+    expect(seen.prompts).toHaveLength(2)
+    expect(seen.status[0]).toBe('effort: high analyze')
+  })
+  test('that asks for a fact to look up stays at the talk effort', async ($, on) => {
+    const seen = engine(on, [LOOKUP])
+    await turn($, 'Which port does the dev server use?')
+    expect(seen.sent).toEqual(['low'])
+    expect(seen.digs).toHaveLength(1)
+  })
+  test('a second read that fails leaves the first one\'s effort', async ($, on) => {
+    const seen = engine(on, [LOOKUP], FAIL)
+    await turn($, CASUAL)
+    expect(seen.sent).toEqual(['low'])
+    expect(seen.digs).toHaveLength(1)
+  })
+  test('is read once more only as the first message, and only when it reads as talk', async ($, on) => {
+    const seen = engine(on, [reply('implement', false, 'add a button'), LOOKUP], FIND)
+    await turn($, 'Add an export button to the reports page.')
+    await turn($, CASUAL)
+    expect(seen.digs).toHaveLength(0)
+    expect(seen.sent).toEqual(['medium', 'medium'])
+  })
+  test('in plan mode it goes at the plan effort, whatever the second read says', { options: { planEffort: 'xhigh' } }, async ($, on) => {
+    const seen = engine(on, [LOOKUP], FIND)
+    await turn($, CASUAL, 'plan')
+    expect(seen.sent).toEqual(['xhigh'])
+  })
+  test('dug: only an analysis raises it, at the analyze effort, with no level the second read names; mayDig: only talk with nothing before it, no level named, and an analysis worth more', () => {
+    const talk: Route = { phase: 'chat', hard: false, effort: 'low', continues: false, why: 'a question' }
+    const find: Route = { phase: 'analyze', hard: false, effort: 'max', continues: true, asked: 'max', why: 'you asked for max: judge the times' }
+    expect(dug(talk, find)).toEqual({ phase: 'analyze', hard: false, effort: 'high', continues: false, why: 'judge the times' })
+    expect(dug(talk, find, { ...DEFAULTS, analyze: 'medium' }).effort).toBe('medium')
+    expect(dug(talk, { ...find, phase: 'implement', hard: true })).toBe(talk)
+    expect(dug(talk, null)).toBe(talk)
+    expect(mayDig(null, talk, '')).toBe(true)
+    expect(mayDig(null, talk, 'Done: the index is moved.')).toBe(false)
+    expect(mayDig({ phase: 'chat', hard: false, effort: 'low', text: 'hi' }, talk, '')).toBe(false)
+    expect(mayDig(null, null, '')).toBe(false)
+    expect(mayDig(null, { ...talk, phase: 'trivial' }, '')).toBe(false)
+    expect(mayDig(null, { ...talk, asked: 'low' }, '')).toBe(false)
+    expect(mayDig(null, { ...talk, faulted: true }, '')).toBe(false)
+    expect(mayDig(null, talk, '', { ...DEFAULTS, analyze: 'low' })).toBe(false)
   })
 })
 

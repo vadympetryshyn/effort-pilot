@@ -2,6 +2,10 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.8] — 2026-12-28
+
+- A conversation that opens with something to find out, asked in casual words, now goes at `high`, as analysis. "We moved the search index last week, did it get any faster?", "Order 1182 failed, what happened?" or "nothing we try seems to work, are you watching it at all?" read as a quick question, so the agent dug through logs and data at `low`. Now a first message read as talk gets a second question to the classifier: is it a fact to look up, or something to dig for and judge? A lookup ("which port does the dev server use?"), plain knowledge and small talk stay at `low`. It costs one more Haiku call, on such a first message only; every message's first read is exactly as before. A level or a model you name still wins, and with `analyzeEffort` no higher than `talkEffort` the question is not asked.
+
 ## [1.21.7] — 2026-12-27
 
 - An order that ends a plan's work and can't be taken back now goes at `high` (your hard-build effort) for its own turn. Ask for a plan and its build in one message, and the agent may do both in one turn and end with "Merge and deploy to production?". Your "go" was then taken for the go-ahead to build the plan, so the merge and the deploy ran at `medium`, against the README's push/merge/deploy row. Now such a message gets a second question to the classifier: does it order the plan built, or a push, a merge, a deploy or release, a delete, a change to production data, or spending money? Building the plan stays at `medium`, and so does the work after that turn. The second question is asked only while a plan is the work under way, and only of a message read as a hard build or as a word to go on; every message's first read is exactly as before. A build effort you named for the plan still wins.
