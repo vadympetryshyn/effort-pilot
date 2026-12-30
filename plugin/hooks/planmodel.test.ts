@@ -196,16 +196,13 @@ test('on a plan-mode model where effort is one setting of the whole request, the
 
 test('a switch of model is never read as an effort switch that rewrote the cache, on either model', { options: { planModeModel: FABLE } }, async ($, on) => {
   // A build turn on the session's model whose cache holds; then plan mode on another model, which reads nothing from the
-  // cache; then the approved plan back on the session's model, whose cache that request reads only in part.
+  // cache; then a build message back on the session's model, whose cache that request reads only in part.
   const seen = engine(on, BUILD, [usage(0, 20_000), usage(19_000, 2_000), usage(0, 25_000), usage(2_000, 24_000), usage(0, 26_000)])
   const a = await building($)
   await step($, a, 1)
   await complete($, a)
-  const b = await planning($)
-  await exit($)
-  await step($, b, 1)
-  await complete($, b)
-  await building($)
+  await complete($, await planning($))
+  await step($, await building($), 1)
   expect(seen.models).toEqual([SESSION, SESSION, FABLE, SESSION, SESSION])
   expect(seen.sent).toEqual(['medium', 'medium', 'high', 'medium', 'medium'])
   expect(seen.toasts.filter(t => t.includes('rewrite the prompt cache'))).toEqual([])

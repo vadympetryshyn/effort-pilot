@@ -61,6 +61,7 @@ function engine(on: On, reply: string | ((prompt: string) => string), answer: An
     await gate.named
     return next(e)
   })
+  on('tool.call', { tool: 'ToolSearch' }, (_$, e) => ({ result: { matches: e.query === 'none' ? [] : e.query.split(' '), query: e.query, total_deferred_tools: 9 }, text: 'found' }) as never)
   on('tool.call', (_$, e) => (e.tool !== 'ExitPlanMode' && e.tool !== 'EnterPlanMode' ? { result: 'ok', text: 'ok' } : 'deny' in answer ? answer : 'isError' in answer
     ? { isError: true, result: 'it failed', text: 'it failed' }
     : { result: { plan: 'Add the button.' }, text: APPROVED }) as never)
@@ -121,6 +122,8 @@ async function approvedInto($: Engine, on: On, version: string, mode: string) {
   return { seen, approval: await call }
 }
 const bash = ($: Engine) => $.tool.call({ tool: 'Bash', command: 'ls', tool_use_id: 'tu9' } as never) as Promise<{ context?: string[] }>
+/** A tool search that finds these tools: the engine hands their definitions to the model with the next request. */
+const search = ($: Engine, matches: string[]) => $.tool.call({ tool: 'ToolSearch', query: matches.join(' ') || 'none', tool_use_id: 'tu8' } as never)
 const NOW = 'Effort Pilot: reasoning effort is now medium, for carrying out the approved plan.'
 const NEXT = 'Effort Pilot: reasoning effort goes to medium from the next message, for carrying out the approved plan.'
 
@@ -237,14 +240,27 @@ test('plan mode started with a prompt begins the plan with it: a message typed w
   expect(prompts.at(-1)).not.toContain('Add an export button')
 })
 
-test('the request after an approved plan counts as gone at the build effort, not the planning one', async ($, on) => {
-  engine(on, PLAN)
-  await planning($)
-  await exit($)
+test('the requests after a plan approved into auto mode count as gone at the build effort, not the planning one', async ($, on) => {
+  await approvedInto($, on, '2.1.348', 'auto')
   await step($, 1)
   await step($, 2)
   expect(await stats($)).toContain('high: 1 requests')
   expect(await stats($)).toContain('medium: 2 requests')
+})
+
+test('after an approval that keeps asking for each edit the requests count at the planning effort, until a tool search loads a tool', async ($, on) => {
+  await approvedInto($, on, '2.1.348', 'default')
+  await step($, 1)
+  await bash($)
+  await step($, 2)
+  await search($, [])
+  await step($, 3)
+  expect(await stats($)).toContain('high: 4 requests')
+  expect(await stats($)).not.toContain('medium:')
+  await search($, ['Write'])
+  await step($, 4)
+  expect(await stats($)).toContain('high: 4 requests')
+  expect(await stats($)).toContain('medium: 1 requests')
 })
 
 test('a plan refused adds nothing', async ($, on) => {

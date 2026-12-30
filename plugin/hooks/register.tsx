@@ -1118,7 +1118,8 @@ async function aim($: EngineInterface, name: string, any = false): Promise<Effor
  * the effort takes over from the next message; the model, sent per request, moves now. Was: the line said the effort
  * "is now" the new one, while the rest of that turn still went at the old. switched: the approval itself carries the
  * new effort to the next request (approvalSwitches), unless a line stands right behind it: the line waits for the next
- * tool's result.
+ * tool's result. A line that waits is no new input, so the requests after it count at the effort still in effect. Was:
+ * they counted at the new one.
  */
 async function applyNow($: EngineInterface, purpose: string, line: string | null = null, also: string | null = null, waits = false, switched = false) {
   const name = await read($, model)
@@ -1143,7 +1144,7 @@ async function applyNow($: EngineInterface, purpose: string, line: string | null
   // Never throws: the tool has already run, and the hook must hand back its result.
   const added = await $.session.append({ message: { type: 'user', content: [{ type: 'text', text }] } }).catch(err => ({ deny: String(err) }))
   if (added.deny) $.ui.log(`effort-pilot: ${next ?? alt ?? name} waits for the next new input: ${added.deny}`)
-  else freshInput = true
+  else if (!later) freshInput = true
 }
 
 /**
@@ -1692,7 +1693,7 @@ export const register: Register = (on, options) => {
     return { ...result, context: [...(result.context ?? []), line] }
   }).catch(($, e, next) => next(e))
   // The permission mode the approval left plan mode for: the classic PostToolUse of the call reads it, before the call
-  // returns here (from Claude Code 2.1.348; before it, that hook still read plan).
+  // returns here.
   on('classic.PostToolUse', async ($, e, next) => {
     if (e.agent_id === undefined && e.tool_name === 'ExitPlanMode') approvedInto = e.permission_mode
     return next(e)
@@ -1732,6 +1733,13 @@ export const register: Register = (on, options) => {
       await skillLoaded($, String(e.skill ?? ''), typeof e.args === 'string' ? e.args : '')
         .catch(err => $.ui.log(`effort-pilot: could not read the skill loaded: ${String(err)}`))
     }
+    return result
+  }).catch(($, e, next) => next(e))
+
+  // Tools a search loads go to the model with the next request: new input too, so an effort that waits applies there.
+  on('tool.call', { tool: 'ToolSearch' }, async ($, e, next) => {
+    const result = await next(e)
+    if (e.agentId === undefined && !result.deny && !result.isError && result.result?.matches?.length) freshInput = true
     return result
   }).catch(($, e, next) => next(e))
 

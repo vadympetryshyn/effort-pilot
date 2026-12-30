@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.10] — 2026-12-30
+
+- `/effort-pilot stats` and the turn records now count a plan's build at the effort it really ran at. When you approve a plan but keep approving each edit by hand (or enter plan mode mid-turn, or run Claude Code before 2.1.348), Claude Code holds the old effort until something new reaches the model. The pilot said so in its line, yet counted the held requests at the new effort, so the numbers showed `medium` for requests that went at `high`. They now count at the effort in effect, and switch when Claude Code does: at your next message, a loaded skill, or a tool the agent searched for and loaded. Only the counting changes: every request goes at the same effort as before.
+- Tested on Claude Code 2.1.358.
+
 ## [1.21.9] — 2026-12-30
 
 - A small extra typed while the agent works on something heavier no longer takes the heavier work's place. Type "and we need a post about it too" during a hard build, and the agent does both in that turn; but the post then counted as the work under way, so everything the build's subagents and background commands handed back later went at `medium`, for hours in a long build. Now a lighter task typed mid-turn is done beside a heavier build or analysis, whose effort holds for what comes back from it. A task as heavy or heavier takes over as before, and so does one that names its own level or test stage. During a plan nothing changes: a build task typed then is often the plan's own build. No new classifier call, and every message is read exactly as before.
