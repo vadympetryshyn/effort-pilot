@@ -319,9 +319,29 @@ describe('a message typed while the agent works', () => {
     expect(r?.route?.effort).toBe('high')
     expect(r?.task.phase).toBe('analyze')
   })
-  test('a new, lighter task becomes the work but never lowers the turn', () => {
+  test('a new, lighter task is done beside the heavier work, which stays the work under way', () => {
+    const light = route('implement', 'medium', { continues: false })
+    expect(midTurn(task('analyze', 'high'), route('analyze', 'high'), light, 'and raise the limits')).toBe(null)
+    expect(midTurn({ ...task('implement', 'high'), hard: true }, route('implement', 'high'), light, 'and write a post about it')).toBe(null)
+  })
+  test('during a plan a new, lighter task becomes the work but never lowers the turn', () => {
     const r = midTurn(task('plan', 'xhigh'), route('plan', 'xhigh'), route('implement', 'medium', { continues: false }), 'also add a button')
     expect(r?.route).toBe(null)
+    expect(r?.task.phase).toBe('implement')
+  })
+  test('a new task as heavy as the work takes its place, and the turn stays as it is', () => {
+    const r = midTurn(task('implement', 'medium'), route('implement', 'medium'), route('fix', 'medium', { continues: false }), 'also fix the footer')
+    expect(r?.route).toBe(null)
+    expect(r?.task.phase).toBe('fix')
+  })
+  test('a lighter task that names its own level takes its place', () => {
+    const r = midTurn(task('analyze', 'high'), route('analyze', 'high'), route('implement', 'low', { continues: false, asked: 'low' }), 'also add a button, on low')
+    expect(r?.route).toBe(null)
+    expect(r?.task).toEqual(expect.objectContaining({ phase: 'implement', effort: 'low' }))
+  })
+  test('during a side question a new task raises the turn, though it is lighter than the work before it', () => {
+    const r = midTurn(task('analyze', 'high'), route('chat', 'low'), route('implement', 'medium', { continues: false }), 'now add a button')
+    expect(r?.route?.effort).toBe('medium')
     expect(r?.task.phase).toBe('implement')
   })
 })

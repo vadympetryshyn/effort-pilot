@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.9] — 2026-12-30
+
+- A small extra typed while the agent works on something heavier no longer takes the heavier work's place. Type "and we need a post about it too" during a hard build, and the agent does both in that turn; but the post then counted as the work under way, so everything the build's subagents and background commands handed back later went at `medium`, for hours in a long build. Now a lighter task typed mid-turn is done beside a heavier build or analysis, whose effort holds for what comes back from it. A task as heavy or heavier takes over as before, and so does one that names its own level or test stage. During a plan nothing changes: a build task typed then is often the plan's own build. No new classifier call, and every message is read exactly as before.
+- Tested on Claude Code 2.1.358.
+
 ## [1.21.8] — 2026-12-28
 
 - A conversation that opens with something to find out, asked in casual words, now goes at `high`, as analysis. "We moved the search index last week, did it get any faster?", "Order 1182 failed, what happened?" or "nothing we try seems to work, are you watching it at all?" read as a quick question, so the agent dug through logs and data at `low`. Now a first message read as talk gets a second question to the classifier: is it a fact to look up, or something to dig for and judge? A lookup ("which port does the dev server use?"), plain knowledge and small talk stay at `low`. It costs one more Haiku call, on such a first message only; every message's first read is exactly as before. A level or a model you name still wins, and with `analyzeEffort` no higher than `talkEffort` the question is not asked.

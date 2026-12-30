@@ -228,3 +228,23 @@ describe('a notification submitted over the main loop\'s running turn', () => {
     expect(seen.sent).toEqual(['high'])
   })
 })
+
+// A small task typed while the agent works on a heavier one is done beside it: what the heavier work's agents hand back
+// after that turn still goes at its effort.
+describe('a lighter task typed mid-turn', () => {
+  const small = JSON.stringify({ phase: 'implement', hard: false, continues: false, asked: 'none', build: 'none', faulted: false, why: 'a new small task' })
+  test('does not lower the hard build\'s later notifications', async ($, on) => {
+    const seen = await session($, on, [pick('implement', true), small, pick('chat')])
+    const text = 'Build the checkout: payments, refunds and the order page.'
+    await $.prompt.submit({ text, origin: { kind: 'composer' } } as never)
+    await $.turn.start({ text, turnId: 't1' })
+    for (const index of [0, 1]) {
+      if (index === 1) await $.prompt.submit({ text: 'and we need a post about it on the blog', origin: { kind: 'composer' }, turnId: 't1' } as never)
+      for await (const _ of $.turn.step({ turnId: 't1', index, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 + index })) { /* drain */ }
+    }
+    await $.turn.complete({ turnId: 't1', answer: 'done', durationMs: 5, isAborted: false, reason: 'answer' } as never)
+    await turnOver($, undefined, 't2', agentDone, 'task-notification')
+    expect(seen.calls).toBe(3)
+    expect(seen.sent).toEqual(['high', 'high', 'high'])
+  })
+})

@@ -888,8 +888,8 @@ async function heard($: EngineInterface, kind: string, text: string): Promise<st
 }
 /**
  * A message typed mid-turn has reached the agent. A question or a correction about the work under way changes nothing;
- * a new task becomes the work under way and raises the turn's effort to its own (never lowers it). pre: its read at
- * submit (heard), reused rather than classified again.
+ * a new task becomes the work under way and raises the turn's effort to its own (never lowers it); a lighter one leaves
+ * a heavier build or analysis in place (midTurn). pre: its read at submit (heard), reused rather than classified again.
  */
 async function delivered($: EngineInterface, kind: string, text: string, pre: Early | null) {
   if (!(await readable($, kind))) return

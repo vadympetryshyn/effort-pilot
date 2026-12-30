@@ -635,7 +635,11 @@ export function forTalkSkill(current: Route | null, pick: Route | null, text: st
 /**
  * A message typed while a turn runs, read as it reaches the agent. A question, a correction or anything else about the
  * work under way changes nothing (null). A new task becomes the work under way; the turn's effort rises to it, and
- * never falls: the turn still finishes the work it was doing.
+ * never falls: the turn still finishes the work it was doing. A lighter one ("also write a post about it") is done
+ * beside a heavier build or analysis, which stays the work under way; one that names a level or a test stage of its own
+ * takes over. During a plan it takes over too: a build task typed then is as often the plan's own build.
+ * Was: since 1.0 a lighter task took the place of any work, so what a hard build's agents handed back after that turn
+ * went at the lighter effort for hours.
  */
 export function midTurn(task: Task | null, current: Route | null, pick: Route, text: string, config: Config = DEFAULTS): { route: Route | null; task: Task } | null {
   if (pick.release && task?.asked) {
@@ -652,7 +656,11 @@ export function midTurn(task: Task | null, current: Route | null, pick: Route, t
   if (pick.continues || TALK.includes(pick.phase)) return null
   const fresh: Task = { phase: pick.phase, hard: pick.hard, effort: pick.effort, text, ...testStage(pick) }
   const now = current?.effort ?? task?.effort
-  if (now && RANK[pick.effort] <= RANK[now]) return { route: null, task: fresh }
+  if (now && RANK[pick.effort] <= RANK[now]) {
+    const named = pick.asked || pick.build || pick.buildModel || pick.testModel || pick.test
+    const beside = task && task.phase !== 'plan' && !named && RANK[pick.effort] < RANK[task.effort]
+    return beside ? null : { route: null, task: fresh }
+  }
   return { route: { ...pick, why: `new task while working: ${pick.why}` }, task: fresh }
 }
 
