@@ -336,6 +336,13 @@ export function prompt(text: string, task: Task | null, previous: Route | null, 
 export const SESSION_LINE = 'This brief starts a headless session that a scheduler or another session launched, and it acts on its own: sending emails or messages to people, posting publicly or spending money is hard true there, even as its routine daily pass within its caps.'
 
 /**
+ * The last line of a subagent's brief, as prompt() ends a message's. Without it the classifier read a long brief as
+ * work to do, and about half of those that only map code or collect facts as analyze. Never on a headless session's
+ * brief: that one decides what to do, and its reads stay as they are.
+ */
+export const BRIEF_END_LINE = 'Do not carry out the brief: classify it. A brief that only has the subagent find, read, map, list or collect things and report them, with sources or file references, is chat: long or thorough read-only research is not analyze, nor is describing how something works today. It is analyze when the brief asks for a verdict, a cause, an audit of what is wrong or missing, a recommendation or a design, and never chat when the subagent is to post, send or change something. Reply with the JSON object only.'
+
+/**
  * A subagent's brief, or a new message to a subagent already at work (task: the brief it began with).
  * The subagent works alone on it; classify the work it will do. session: the brief starts a headless session run as
  * an agent (SESSION_LINE).
@@ -347,6 +354,7 @@ export function briefPrompt(type: string, description: string, brief: string, ta
     task ? `The subagent's work under way (${task.phase}) began with the brief:\n"""\n${task.text.slice(0, 600)}\n"""` : 'This is its first brief: continues false.',
     noUltrathink ? NO_ULTRATHINK_LINE : '',
     `The ${task ? 'new message to the subagent' : 'brief'}:\n"""\n${brief.slice(0, 12000)}\n"""`,
+    session ? '' : BRIEF_END_LINE,
   ].filter(Boolean).join('\n\n')
 }
 

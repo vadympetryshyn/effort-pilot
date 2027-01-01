@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './testkit'
 
 import type { Route, Spend, Task, TurnRecord } from '../types'
-import { afterPlan, agreed, atLeast, BARE_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, FEW_LINE, flagOn, forAgent, forNotice, LOOK_LINE, managed, messageText, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
+import { afterPlan, agreed, atLeast, BARE_LINE, BRIEF_END_LINE, briefPrompt, PLAN_BUILD_LINE, cacheRewritten, carry, configFrom, DEFAULTS, effortFor, FEW_LINE, flagOn, forAgent, forNotice, LOOK_LINE, managed, messageText, midTurn, NO_ULTRATHINK_LINE, noticeOf, parse, parseRecords, perMessage, prompt, report, reportData, sameModel, seedPrompt, SESSION_LINE, short, SYSTEM, wholeRequest, withImage } from './route'
 import type { Step } from './route'
 
 const route = (phase: Route['phase'], effort: Route['effort'], extra: Partial<Route> = {}): Route => ({ phase, hard: false, effort, why: 'w', ...extra })
@@ -904,6 +904,18 @@ describe('the classifier text for a subagent\'s brief', () => {
     expect(session.indexOf(SESSION_LINE)).toBeLessThan(session.indexOf(brief))
     expect(briefPrompt('lab:outreach', '', brief, null)).not.toContain(SESSION_LINE)
     expect(briefPrompt('Explore', 'map the code', brief, null)).not.toContain(SESSION_LINE)
+  })
+  test('a subagent\'s brief ends with a word to classify it, not do it: mapping and collecting facts is chat', () => {
+    const brief = 'Map how uploads reach storage: every route, helper and table, with file references. Edit nothing.'
+    for (const text of [
+      briefPrompt('Explore', 'map uploads', brief, null),
+      briefPrompt('general-purpose', 'map uploads', brief, { phase: 'chat', hard: false, text: 'Map the uploads.' } as never),
+    ]) expect(text.endsWith(BRIEF_END_LINE)).toBe(true)
+    expect(BRIEF_END_LINE).toContain('long or thorough read-only research is not analyze')
+    expect(BRIEF_END_LINE).toContain('never chat when the subagent is to post, send or change something')
+  })
+  test('the brief of a headless session does not carry that line', () => {
+    expect(briefPrompt('lab:outreach', '', 'Run the daily outreach pass.', null, false, true)).not.toContain(BRIEF_END_LINE)
   })
   test('it reads a brief up to 12000 characters', () => {
     const pad = (n: number) => 'x'.repeat(n)

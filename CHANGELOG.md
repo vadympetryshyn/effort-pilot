@@ -2,6 +2,11 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.11] — 2027-01-01
+
+- A subagent sent only to find, map or collect things now goes at the build effort (`medium`) far more often. "Map how uploads work, every route and table, with file references" or a long list of facts to look up with sources was often read as analysis, so a thorough read-only search ran at `high` for dozens of steps. The classifier is now told, after the brief, to classify it rather than carry it out, and that reading and reporting is not analysis, however long. On about 200 labelled briefs, read four times each, the ones that should go at `medium` did so in 74% of reads, up from 51%, and those that need `high` missed it no more often than before. A brief that asks for a cause, a verdict, an audit, a recommendation or a design still goes at `high`. Messages, notifications, skills and headless agent sessions are read exactly as before.
+- Tested on Claude Code 2.1.358.
+
 ## [1.21.10] — 2026-12-30
 
 - `/effort-pilot stats` and the turn records now count a plan's build at the effort it really ran at. When you approve a plan but keep approving each edit by hand (or enter plan mode mid-turn, or run Claude Code before 2.1.348), Claude Code holds the old effort until something new reaches the model. The pilot said so in its line, yet counted the held requests at the new effort, so the numbers showed `medium` for requests that went at `high`. They now count at the effort in effect, and switch when Claude Code does: at your next message, a loaded skill, or a tool the agent searched for and loaded. Only the counting changes: every request goes at the same effort as before.
