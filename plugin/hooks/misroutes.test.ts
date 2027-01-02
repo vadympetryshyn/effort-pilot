@@ -357,6 +357,11 @@ describe('forSkill', () => {
     // On a turn read as talk the skill goes with its own line: getting ready is judged there with the message.
     expect(skillPrompt('using-git-worktrees', '', null, 'did it work?')).not.toContain('Getting ready')
   })
+  test('a develop skill that names the plan and the worktree to build in carries the plan out, it does not get ready', () => {
+    const p = skillPrompt('develop', 'CSV export, plan docs/csv-export-plan.md, worktree csv-export', plan)
+    expect(p).toContain('a develop skill builds: implement, also where its arguments name the plan and the worktree')
+    expect(skillPrompt('develop', '', null, 'did it work?')).not.toContain('a develop skill builds')
+  })
 })
 
 describe('a skill the agent loads on a turn read as talk', () => {

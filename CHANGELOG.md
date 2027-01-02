@@ -2,6 +2,12 @@
 
 All notable changes. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions: [SemVer](https://semver.org/).
 
+## [1.21.12] — 2027-01-02
+
+- A subagent told to rename a word or translate texts, with the words or rules given in its brief, now goes at the build effort (`medium`). "Rename 'workspace' to 'project' everywhere a reader sees it in `docs/**`" counted as a hard sweep across many files, so a mechanical edit ran at `high` for dozens of steps. A sweep the subagent has to judge for itself, such as removing dead code or adding a missing check to every route, still goes at `high`. Of about 200 labelled briefs, those that need `high` got it as often as before. Messages, notifications and headless agent sessions are read exactly as before.
+- A `develop` skill the agent loads to carry out a plan now starts the build even when its arguments name the plan and a worktree. Such arguments could read as only getting ready, which left the whole build at `high` instead of `medium`. A skill that only makes a worktree, starts an environment or explains a tool still does not start it.
+- Tested on Claude Code 2.1.358.
+
 ## [1.21.11] — 2027-01-01
 
 - A subagent sent only to find, map or collect things now goes at the build effort (`medium`) far more often. "Map how uploads work, every route and table, with file references" or a long list of facts to look up with sources was often read as analysis, so a thorough read-only search ran at `high` for dozens of steps. The classifier is now told, after the brief, to classify it rather than carry it out, and that reading and reporting is not analysis, however long. On about 200 labelled briefs, read four times each, the ones that should go at `medium` did so in 74% of reads, up from 51%, and those that need `high` missed it no more often than before. A brief that asks for a cause, a verdict, an audit, a recommendation or a design still goes at `high`. Messages, notifications, skills and headless agent sessions are read exactly as before.

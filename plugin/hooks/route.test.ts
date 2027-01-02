@@ -914,6 +914,16 @@ describe('the classifier text for a subagent\'s brief', () => {
     expect(BRIEF_END_LINE).toContain('long or thorough read-only research is not analyze')
     expect(BRIEF_END_LINE).toContain('never chat when the subagent is to post, send or change something')
   })
+  test('a subagent\'s brief that spells out a rename or a translation is a plain build, in that line alone', () => {
+    const brief = 'Rename "workspace" to "project" everywhere a reader sees it in docs/**. The words are in terms.md.'
+    const rule = 'to rename a word or a name, or to translate texts, by words or rules it gives is implement with hard false'
+    expect(briefPrompt('general-purpose', 'rename in docs', brief, null)).toContain(rule)
+    // A headless session's brief is read as before.
+    expect(briefPrompt('lab:docs', '', brief, null, false, true)).not.toContain(rule)
+    // What reaches the subagent for each read: a plain build at the build effort, a hard one at the hard-build effort.
+    expect(forAgent(route('implement', 'medium')).effort).toBe(DEFAULTS.build)
+    expect(forAgent(route('implement', 'high', { hard: true })).effort).toBe(DEFAULTS.hardBuild)
+  })
   test('the brief of a headless session does not carry that line', () => {
     expect(briefPrompt('lab:outreach', '', 'Run the daily outreach pass.', null, false, true)).not.toContain(BRIEF_END_LINE)
   })
